@@ -76,6 +76,13 @@ export function fetchMeRequest(accessToken: string): Promise<AuthUser> {
   return requestJson<AuthUser>("/auth/me", { method: "GET" }, accessToken);
 }
 
-export function deleteAccountRequest(accessToken: string): Promise<MessageResponse> {
-  return requestJson<MessageResponse>("/auth/me", { method: "DELETE" }, accessToken);
+export function deleteAccountRequest(
+  accessToken: string,
+  password: string,
+): Promise<MessageResponse> {
+  return requestJson<MessageResponse>(
+    "/auth/me",
+    { method: "DELETE", body: JSON.stringify({ password }) },
+    accessToken,
+  );
 }

@@ -1,27 +1,42 @@
 "use client";
 
-import { Trash2, X } from "lucide-react";
-import { useState } from "react";
+import { Eye, EyeOff, Trash2, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { StatusBadge } from "./status-badge";
 
 interface DeleteAccountModalProps {
   open: boolean;
   email: string;
   onClose: () => void;
-  onConfirm: () => Promise<void>;
+  onConfirm: (password: string) => Promise<void>;
 }
 
 export function DeleteAccountModal({ open, email, onClose, onConfirm }: DeleteAccountModalProps) {
-  const [confirmText, setConfirmText] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !deleting) {
+        setPassword("");
+        setError(null);
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, deleting, onClose]);
+
   if (!open) return null;
 
-  const canDelete = confirmText.trim().toUpperCase() === "DELETE" && !deleting;
+  const canDelete = password.length > 0 && !deleting;
 
   const handleClose = () => {
-    setConfirmText("");
+    setPassword("");
+    setShowPassword(false);
     setError(null);
     onClose();
   };
@@ -30,7 +45,7 @@ export function DeleteAccountModal({ open, email, onClose, onConfirm }: DeleteAc
     setError(null);
     setDeleting(true);
     try {
-      await onConfirm();
+      await onConfirm(password);
       handleClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to delete account.");
@@ -41,54 +56,79 @@ export function DeleteAccountModal({ open, email, onClose, onConfirm }: DeleteAc
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/25 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/30 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="delete-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !deleting) handleClose();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !deleting) handleClose();
+      }}
     >
-      <div className="glass-chrome w-full max-w-md rounded-2xl p-6 shadow-lg">
+      <div className="data-surface w-full max-w-md rounded-2xl p-6 shadow-xl">
         <div className="mb-4 flex items-start justify-between gap-4">
           <div className="space-y-2">
-            <StatusBadge variant="danger" label="Permanent Action" />
+            <StatusBadge variant="danger" label="Permanent action" />
             <h2 id="delete-modal-title" className="text-lg font-semibold text-ink">
               Delete account
             </h2>
           </div>
           <button
             type="button"
+            disabled={deleting}
             onClick={handleClose}
             aria-label="Close dialog"
-            className="rounded-lg p-1 text-ink-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border-solid bg-surface text-ink-muted hover:border-border-strong hover:text-ink disabled:opacity-50"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
         <p className="mb-4 text-sm text-ink-muted">
-          This permanently removes <span className="font-medium text-ink">{email}</span> and ends
-          your session.
+          Enter your password to permanently remove{" "}
+          <span className="font-medium text-ink">{email}</span>.
         </p>
 
         {error && (
           <div
             role="alert"
-            className="data-surface mb-4 rounded-xl border-danger/35 p-3 text-xs text-danger-ink"
+            className="mb-4 rounded-xl border border-danger/35 bg-danger/5 p-3 text-xs text-danger-ink"
           >
             {error}
           </div>
         )}
 
-        <label htmlFor="confirm-delete-input" className="mb-1.5 block text-xs font-medium text-ink">
-          Type DELETE to confirm
+        <label
+          htmlFor="confirm-delete-password"
+          className="mb-1.5 block text-xs font-medium text-ink"
+        >
+          Current password
         </label>
-        <input
-          id="confirm-delete-input"
-          type="text"
-          value={confirmText}
-          onChange={(e) => setConfirmText(e.target.value)}
-          placeholder="DELETE"
-          className="mb-5 w-full rounded-xl border border-border-solid bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/60 focus:border-danger focus:outline-2 focus:outline-danger/20"
-        />
+        <div className="relative mb-5">
+          <input
+            id="confirm-delete-password"
+            type={showPassword ? "text" : "password"}
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Enter password"
+            className="w-full rounded-xl border border-border-solid bg-surface py-2 pr-10 pl-3 text-sm text-ink placeholder:text-ink-muted/60 focus:border-danger focus:outline-2 focus:outline-danger/20"
+          />
+          <button
+            type="button"
+            onClick={() => setShowPassword((prev) => !prev)}
+            aria-label={showPassword ? "Hide password" : "Show password"}
+            className="absolute top-2.5 right-3 text-ink-muted hover:text-ink"
+          >
+            {showPassword ? (
+              <EyeOff className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Eye className="h-4 w-4" aria-hidden="true" />
+            )}
+          </button>
+        </div>
 
         <div className="flex justify-end gap-2.5">
           <button
@@ -101,7 +141,7 @@ export function DeleteAccountModal({ open, email, onClose, onConfirm }: DeleteAc
           </button>
           <button
             type="button"
-            onClick={handleDelete}
+            onClick={() => void handleDelete()}
             disabled={!canDelete}
             className="inline-flex items-center gap-1.5 rounded-xl bg-danger px-4 py-2 text-xs font-medium text-surface transition-opacity hover:opacity-90 disabled:opacity-50"
           >

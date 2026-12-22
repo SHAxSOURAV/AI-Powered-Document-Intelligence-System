@@ -37,8 +37,8 @@ export function AccountPanel() {
     }
   };
 
-  const handleConfirmDelete = async () => {
-    await deleteAccount();
+  const handleConfirmDelete = async (password: string) => {
+    await deleteAccount(password);
     router.push("/register");
   };
 
@@ -82,7 +82,7 @@ export function AccountPanel() {
         </div>
 
         {statusMessage && (
-          <p className="mt-4 inline-flex items-center gap-1.5 text-xs text-accent-teal">
+          <p className="mt-4 inline-flex items-center gap-1.5 text-xs text-accent">
             <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{statusMessage}</span>
           </p>

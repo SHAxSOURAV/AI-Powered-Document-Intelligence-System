@@ -59,6 +59,8 @@ export interface ExtractionItem {
   stop_reason: string | null;
   error_code: string | null;
   error_message: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
 }
 
 export interface ExtractionListResponse {

@@ -35,13 +35,16 @@ export function KpiStrip({ items }: KpiStripProps) {
   ];
 
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      {cards.map((card) => (
-        <div key={card.label} className="glass-chrome rounded-2xl px-4 py-3.5">
-          <p className="text-xs font-medium text-ink-muted">{card.label}</p>
-          <p className={`mt-1 text-2xl font-semibold tabular-nums ${card.tone}`}>{card.value}</p>
-        </div>
-      ))}
-    </div>
+    <section aria-label="Analytics" className="space-y-2.5">
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Analytics</h2>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {cards.map((card) => (
+          <div key={card.label} className="glass-chrome rounded-2xl px-4 py-3.5">
+            <p className="text-xs font-medium text-ink-muted">{card.label}</p>
+            <p className={`mt-1 text-2xl font-semibold tabular-nums ${card.tone}`}>{card.value}</p>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }

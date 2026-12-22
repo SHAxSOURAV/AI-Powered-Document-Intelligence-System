@@ -1,13 +1,11 @@
 "use client";
 
-import { RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/features/auth/auth-provider";
 import { StatusBadge } from "@/features/auth/status-badge";
 import { AuthApiError } from "@/features/auth/types";
 import { SearchBarPanel } from "@/features/search/search-bar-panel";
-import { CrossVerifyPanel } from "@/features/validation/cross-verify-panel";
 import {
   fetchDocumentPages,
   fetchDocumentStatus,
@@ -19,20 +17,27 @@ import {
 import { DocumentsTable } from "./documents-table";
 import { KpiStrip } from "./kpi-strip";
 import { PageInspector } from "./page-inspector";
-import type { DocumentItem, DocumentPagesResponse, UploadBatchResponse } from "./types";
+import type {
+  DocumentItem,
+  DocumentPagesResponse,
+  DocumentProgressEvent,
+  UploadBatchResponse,
+} from "./types";
 import { UploadZone } from "./upload-zone";
+import { applyProgressPatch, useDocumentEvents } from "./use-document-events";
 
 export function DocumentsWorkspace() {
   const { user, accessToken, isLoading, refreshSession } = useAuth();
   const [items, setItems] = useState<DocumentItem[]>([]);
-  const [fetching, setFetching] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<UploadBatchResponse | null>(null);
+  const [recentUploadIds, setRecentUploadIds] = useState<string[]>([]);
   const [selectedDoc, setSelectedDoc] = useState<DocumentItem | null>(null);
   const [pagesData, setPagesData] = useState<DocumentPagesResponse | null>(null);
   const [loadingPages, setLoadingPages] = useState(false);
+  const [extractionSignal, setExtractionSignal] = useState(0);
 
   const getToken = useCallback(async (): Promise<string | null> => {
     if (accessToken) return accessToken;
@@ -58,7 +63,6 @@ export function DocumentsWorkspace() {
   );
 
   const loadList = useCallback(async () => {
-    setFetching(true);
     setError(null);
     try {
       const res = await withAuthRetry((token) => listDocuments(token));
@@ -67,8 +71,6 @@ export function DocumentsWorkspace() {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load documents.");
-    } finally {
-      setFetching(false);
     }
   }, [withAuthRetry]);
 
@@ -78,14 +80,45 @@ export function DocumentsWorkspace() {
     }
   }, [isLoading, user, loadList]);
 
-  useEffect(() => {
-    const hasActive = items.some((d) => d.status === "queued" || d.status === "processing");
-    if (!hasActive || !user) return;
-    const timer = window.setInterval(() => {
+  const hasActive = items.some((d) => d.status === "queued" || d.status === "processing");
+
+  const handleProgressEvent = useCallback(
+    (patch: DocumentProgressEvent) => {
+      setItems((prev) =>
+        prev.map((item) =>
+          item.document_id === patch.document_id ? applyProgressPatch(item, patch) : item,
+        ),
+      );
+      if (
+        patch.document_id === selectedDoc?.document_id &&
+        (patch.extraction_status === "completed" || patch.extraction_status === "dead_letter")
+      ) {
+        setExtractionSignal((n) => n + 1);
+      }
+    },
+    [selectedDoc?.document_id],
+  );
+
+  const handleSnapshotEvent = useCallback((patches: DocumentProgressEvent[]) => {
+    const byId = new Map(patches.map((p) => [p.document_id, p]));
+    setItems((prev) =>
+      prev.map((item) => {
+        const patch = byId.get(item.document_id);
+        return patch ? applyProgressPatch(item, patch) : item;
+      }),
+    );
+  }, []);
+
+  useDocumentEvents({
+    enabled: Boolean(user) && !isLoading && (hasActive || selectedDoc !== null),
+    getToken,
+    refreshSession,
+    onProgress: handleProgressEvent,
+    onSnapshot: handleSnapshotEvent,
+    onFallbackSync: () => {
       void loadList();
-    }, 3000);
-    return () => window.clearInterval(timer);
-  }, [items, user, loadList]);
+    },
+  });
 
   const handleUpload = async (files: File[]) => {
     setUploading(true);
@@ -94,6 +127,8 @@ export function DocumentsWorkspace() {
       const result = await withAuthRetry((token) => uploadDocuments(token, files));
       if (result) {
         setLastResult(result);
+        const newIds = result.documents.map((d) => d.document_id);
+        setRecentUploadIds((prev) => Array.from(new Set([...prev, ...newIds])));
         await loadList();
       }
     } catch (err) {
@@ -174,12 +209,14 @@ export function DocumentsWorkspace() {
     );
   }
 
-  const activeAcceptedCount = lastResult
-    ? items.filter(
-        (d) =>
-          d.job_id === lastResult.job_id && (d.status === "queued" || d.status === "processing"),
-      ).length
-    : 0;
+  const recentIdSet = new Set(recentUploadIds);
+  const recentDocs = items.filter((d) => recentIdSet.has(d.document_id));
+  const historyDocs = items.filter((d) => !recentIdSet.has(d.document_id));
+
+  const handleUploadAgain = () => {
+    setRecentUploadIds([]);
+    setLastResult(null);
+  };
 
   return (
     <div className="w-full space-y-5 self-start">
@@ -188,18 +225,6 @@ export function DocumentsWorkspace() {
           <h1 className="text-xl font-semibold tracking-tight text-ink">Documents</h1>
           <p className="text-xs text-ink-muted">Upload, track, and inspect parsed output.</p>
         </div>
-        <button
-          type="button"
-          onClick={() => void loadList()}
-          disabled={fetching}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-border-solid bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:border-border-strong disabled:opacity-60"
-        >
-          <RefreshCw
-            className={`h-3.5 w-3.5 ${fetching ? "animate-spin" : ""}`}
-            aria-hidden="true"
-          />
-          <span>Refresh</span>
-        </button>
       </div>
 
       {error && (
@@ -215,43 +240,42 @@ export function DocumentsWorkspace() {
       <KpiStrip items={items} />
       <UploadZone
         uploading={uploading}
+        uploadedDocs={recentDocs}
         lastResult={lastResult}
-        activeAcceptedCount={activeAcceptedCount}
+        busyId={busyId}
         onUpload={handleUpload}
-        onDismissResult={() => setLastResult(null)}
+        onUploadAgain={handleUploadAgain}
+        onInspect={(doc) => void handleInspect(doc)}
+        onDownload={(doc) => void handleDownload(doc)}
+        onRetry={(doc) => void handleRetry(doc)}
       />
       <SearchBarPanel
+        documents={items}
         getToken={getToken}
         onSelectDocumentId={(docId) => {
           const match = items.find((d) => d.document_id === docId);
-          if (match) {
-            void handleInspect(match);
-            return;
-          }
-          void (async () => {
-            try {
-              const fetched = await withAuthRetry((token) => fetchDocumentStatus(token, docId));
-              if (fetched) await handleInspect(fetched);
-            } catch (err) {
-              setError(err instanceof Error ? err.message : "Could not open document.");
-            }
-          })();
+          if (match) return void handleInspect(match);
+          void withAuthRetry((token) => fetchDocumentStatus(token, docId))
+            .then((fetched) => (fetched ? handleInspect(fetched) : undefined))
+            .catch((err) =>
+              setError(err instanceof Error ? err.message : "Could not open document."),
+            );
         }}
       />
       <DocumentsTable
-        items={items}
+        items={historyDocs}
         selectedId={selectedDoc?.document_id ?? null}
         busyId={busyId}
         onInspect={(doc) => void handleInspect(doc)}
         onDownload={(doc) => void handleDownload(doc)}
         onRetry={(doc) => void handleRetry(doc)}
       />
-      <CrossVerifyPanel items={items} getToken={getToken} />
       {selectedDoc && (
         <PageInspector
           doc={selectedDoc}
           data={pagesData}
           loading={loadingPages}
+          extractionSignal={extractionSignal}
           getToken={getToken}
           refreshSession={refreshSession}
           onClose={() => setSelectedDoc(null)}

@@ -26,7 +26,7 @@ interface AuthContextValue {
   login: (payload: LoginPayload) => Promise<AuthUser>;
   register: (payload: RegisterPayload) => Promise<AuthUser>;
   logout: () => Promise<void>;
-  deleteAccount: () => Promise<void>;
+  deleteAccount: (password: string) => Promise<void>;
   refreshSession: () => Promise<string | null>;
 }
 
@@ -118,26 +118,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [accessToken, clearSession]);
 
-  const deleteAccount = useCallback(async (): Promise<void> => {
-    let token = accessToken ?? (await refreshSession());
-    if (!token) {
-      throw new Error("Session expired. Sign in again to delete your account.");
-    }
-    try {
-      await deleteAccountRequest(token);
-    } catch (err) {
-      if (err instanceof AuthApiError && err.status === 401) {
-        token = await refreshSession();
-        if (!token) {
-          throw new Error("Session expired. Sign in again to delete your account.");
-        }
-        await deleteAccountRequest(token);
-      } else {
-        throw err;
+  const deleteAccount = useCallback(
+    async (password: string): Promise<void> => {
+      let token = accessToken ?? (await refreshSession());
+      if (!token) {
+        throw new Error("Session expired. Sign in again to delete your account.");
       }
-    }
-    clearSession();
-  }, [accessToken, clearSession, refreshSession]);
+      try {
+        await deleteAccountRequest(token, password);
+      } catch (err) {
+        if (
+          err instanceof AuthApiError &&
+          err.status === 401 &&
+          err.errorCode !== "INVALID_PASSWORD"
+        ) {
+          token = await refreshSession();
+          if (!token) {
+            throw new Error("Session expired. Sign in again to delete your account.");
+          }
+          await deleteAccountRequest(token, password);
+        } else {
+          throw err;
+        }
+      }
+      clearSession();
+    },
+    [accessToken, clearSession, refreshSession],
+  );
 
   const value = useMemo<AuthContextValue>(
     () => ({

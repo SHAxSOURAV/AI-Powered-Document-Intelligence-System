@@ -35,6 +35,7 @@ export interface DocumentItem {
   total_sheets: number;
   warnings: string[];
   error_code: string | null;
+  review_status?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -127,4 +128,20 @@ export interface SheetRowsResponse {
   total_rows: number;
   has_more: boolean;
   rows: SheetRowItem[];
+}
+
+export interface DocumentProgressEvent {
+  document_id: string;
+  status?: string;
+  current_stage?: string | null;
+  extraction_status?: string | null;
+  total_units?: number;
+  processed_units?: number;
+  failed_units?: number;
+  total_sheets?: number;
+  error_code?: string | null;
+}
+
+export interface DocumentSnapshotEvent {
+  items: DocumentProgressEvent[];
 }
