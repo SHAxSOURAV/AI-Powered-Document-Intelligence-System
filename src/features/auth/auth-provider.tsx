@@ -17,7 +17,7 @@ import {
   refreshRequest,
   registerRequest,
 } from "./api";
-import type { AuthUser, LoginPayload, RegisterPayload } from "./types";
+import { AuthApiError, type AuthUser, type LoginPayload, type RegisterPayload } from "./types";
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -32,6 +32,27 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+// Single-flight promise prevents concurrent /refresh calls (e.g. React StrictMode
+// double-mount or parallel 401 responses) from triggering refresh-token JTI replay errors.
+let refreshInFlight: Promise<{ accessToken: string; user: AuthUser } | null> | null = null;
+
+async function runSingleFlightRefresh(): Promise<{ accessToken: string; user: AuthUser } | null> {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      try {
+        const tokenRes = await refreshRequest();
+        const me = await fetchMeRequest(tokenRes.access_token);
+        return { accessToken: tokenRes.access_token, user: me };
+      } catch {
+        return null;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+  }
+  return refreshInFlight;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
@@ -43,41 +64,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshSession = useCallback(async (): Promise<string | null> => {
-    try {
-      const tokenRes = await refreshRequest();
-      const me = await fetchMeRequest(tokenRes.access_token);
-      setAccessToken(tokenRes.access_token);
-      setUser(me);
-      return tokenRes.access_token;
-    } catch {
+    const result = await runSingleFlightRefresh();
+    if (!result) {
       clearSession();
       return null;
     }
+    setAccessToken(result.accessToken);
+    setUser(result.user);
+    return result.accessToken;
   }, [clearSession]);
 
   useEffect(() => {
-    let active = true;
+    let ignore = false;
     const bootstrap = async () => {
-      try {
-        const tokenRes = await refreshRequest();
-        const me = await fetchMeRequest(tokenRes.access_token);
-        if (active) {
-          setAccessToken(tokenRes.access_token);
-          setUser(me);
-        }
-      } catch {
-        if (active) {
+      const result = await runSingleFlightRefresh();
+      if (!ignore) {
+        if (result) {
+          setAccessToken(result.accessToken);
+          setUser(result.user);
+        } else {
           clearSession();
         }
-      } finally {
-        if (active) {
-          setIsLoading(false);
-        }
+        setIsLoading(false);
       }
     };
     void bootstrap();
     return () => {
-      active = false;
+      ignore = true;
     };
   }, [clearSession]);
 
@@ -99,21 +112,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async (): Promise<void> => {
     try {
-      await logoutRequest();
+      await logoutRequest(accessToken);
     } finally {
       clearSession();
     }
-  }, [clearSession]);
+  }, [accessToken, clearSession]);
 
   const deleteAccount = useCallback(async (): Promise<void> => {
-    let token = accessToken;
-    if (!token) {
-      token = await refreshSession();
-    }
+    let token = accessToken ?? (await refreshSession());
     if (!token) {
       throw new Error("Session expired. Sign in again to delete your account.");
     }
-    await deleteAccountRequest(token);
+    try {
+      await deleteAccountRequest(token);
+    } catch (err) {
+      if (err instanceof AuthApiError && err.status === 401) {
+        token = await refreshSession();
+        if (!token) {
+          throw new Error("Session expired. Sign in again to delete your account.");
+        }
+        await deleteAccountRequest(token);
+      } else {
+        throw err;
+      }
+    }
     clearSession();
   }, [accessToken, clearSession, refreshSession]);
 

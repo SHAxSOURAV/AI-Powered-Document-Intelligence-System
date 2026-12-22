@@ -28,7 +28,7 @@ export function RegisterForm() {
         password,
         ...(fullName.trim() ? { full_name: fullName.trim() } : {}),
       });
-      router.push("/");
+      router.push("/documents");
     } catch (err) {
       if (err instanceof AuthApiError) {
         setError({ code: err.errorCode, message: err.message });

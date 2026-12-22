@@ -84,10 +84,14 @@ export function refreshRequest(): Promise<AccessTokenResponse> {
   });
 }
 
-export function logoutRequest(): Promise<MessageResponse> {
-  return requestJson<MessageResponse>("/auth/logout", {
-    method: "POST",
-  });
+export function logoutRequest(accessToken?: string | null): Promise<MessageResponse> {
+  return requestJson<MessageResponse>(
+    "/auth/logout",
+    {
+      method: "POST",
+    },
+    accessToken,
+  );
 }
 
 export function fetchMeRequest(accessToken: string): Promise<AuthUser> {

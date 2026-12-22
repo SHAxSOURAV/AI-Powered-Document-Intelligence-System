@@ -1,6 +1,7 @@
 "use client";
 
-import { RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import { FileText, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAuth } from "./auth-provider";
@@ -57,18 +58,27 @@ export function AccountPanel() {
               Access token stays in memory. Refresh token stays in an HttpOnly cookie.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleRefresh}
-            disabled={refreshing}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-border-solid bg-surface px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:border-border-strong disabled:opacity-60"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
-              aria-hidden="true"
-            />
-            <span>{refreshing ? "Rotating..." : "Refresh session"}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/documents"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-medium text-surface transition-colors hover:bg-accent-hover"
+            >
+              <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Documents</span>
+            </Link>
+            <button
+              type="button"
+              onClick={handleRefresh}
+              disabled={refreshing}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border-solid bg-surface px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:border-border-strong disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
+              <span>{refreshing ? "Rotating..." : "Refresh session"}</span>
+            </button>
+          </div>
         </div>
 
         {statusMessage && (

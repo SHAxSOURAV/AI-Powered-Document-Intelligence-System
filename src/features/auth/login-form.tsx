@@ -23,7 +23,7 @@ export function LoginForm() {
     setSubmitting(true);
     try {
       await login({ email: email.trim(), password });
-      router.push("/");
+      router.push("/documents");
     } catch (err) {
       if (err instanceof AuthApiError) {
         setError({ code: err.errorCode, message: err.message });

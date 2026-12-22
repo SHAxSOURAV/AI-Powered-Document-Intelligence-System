@@ -38,6 +38,24 @@ export function AuthNavbar() {
         <nav className="flex items-center gap-2" aria-label="Authentication navigation">
           {!isLoading && user ? (
             <>
+              <Link
+                href="/documents"
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                  pathname === "/documents"
+                    ? "bg-accent/10 text-accent"
+                    : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                Documents
+              </Link>
+              <Link
+                href="/"
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                  pathname === "/" ? "bg-accent/10 text-accent" : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                Account
+              </Link>
               <span className="hidden text-xs text-ink-muted sm:inline">{user.email}</span>
               <button
                 type="button"
