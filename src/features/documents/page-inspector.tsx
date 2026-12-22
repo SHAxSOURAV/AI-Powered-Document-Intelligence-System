@@ -2,6 +2,7 @@
 
 import { ChevronLeft, ChevronRight, RotateCcw, X } from "lucide-react";
 import { StatusBadge } from "@/features/auth/status-badge";
+import { ExtractionPanel } from "@/features/extraction/extraction-panel";
 import { SheetRowsTable } from "./sheet-rows-table";
 import type { DocumentItem, DocumentPagesResponse } from "./types";
 
@@ -204,6 +205,12 @@ export function PageInspector({
             </article>
           ))}
       </div>
+
+      <ExtractionPanel
+        documentId={doc.document_id}
+        getToken={getToken}
+        refreshSession={refreshSession}
+      />
 
       {data && data.total_pages_stored > data.page_size && (
         <div className="flex items-center justify-between border-t border-border-solid px-5 py-3 text-xs">

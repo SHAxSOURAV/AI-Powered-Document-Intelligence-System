@@ -171,6 +171,13 @@ export function DocumentsWorkspace() {
     );
   }
 
+  const activeAcceptedCount = lastResult
+    ? items.filter(
+        (d) =>
+          d.job_id === lastResult.job_id && (d.status === "queued" || d.status === "processing"),
+      ).length
+    : 0;
+
   return (
     <div className="w-full space-y-5 self-start">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -206,6 +213,7 @@ export function DocumentsWorkspace() {
       <UploadZone
         uploading={uploading}
         lastResult={lastResult}
+        activeAcceptedCount={activeAcceptedCount}
         onUpload={handleUpload}
         onDismissResult={() => setLastResult(null)}
       />

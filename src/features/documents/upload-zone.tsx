@@ -8,13 +8,20 @@ import type { UploadBatchResponse } from "./types";
 interface UploadZoneProps {
   uploading: boolean;
   lastResult: UploadBatchResponse | null;
+  activeAcceptedCount: number;
   onUpload: (files: File[]) => Promise<void>;
   onDismissResult: () => void;
 }
 
 const ACCEPT_ATTR = ".pdf,.jpg,.jpeg,.png,.tif,.tiff,.xlsx,.xlsm,.xls,.csv";
 
-export function UploadZone({ uploading, lastResult, onUpload, onDismissResult }: UploadZoneProps) {
+export function UploadZone({
+  uploading,
+  lastResult,
+  activeAcceptedCount,
+  onUpload,
+  onDismissResult,
+}: UploadZoneProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
 
@@ -75,12 +82,12 @@ export function UploadZone({ uploading, lastResult, onUpload, onDismissResult }:
         </div>
       </section>
 
-      {lastResult && (
+      {lastResult && (activeAcceptedCount > 0 || lastResult.rejected_count > 0) && (
         <div className="data-surface space-y-2 rounded-xl px-4 py-3 text-xs">
           <div className="flex items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              {lastResult.accepted_count > 0 && (
-                <StatusBadge variant="verified" label={`${lastResult.accepted_count} queued`} />
+              {activeAcceptedCount > 0 && (
+                <StatusBadge variant="verified" label={`${activeAcceptedCount} queued`} />
               )}
               {lastResult.rejected_count > 0 && (
                 <StatusBadge variant="danger" label={`${lastResult.rejected_count} rejected`} />
