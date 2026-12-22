@@ -1,0 +1,58 @@
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+EXAMPLE_EMAIL = "x1@yopmail.com"
+EXAMPLE_PASSWORD = "Secure123"
+EXAMPLE_FULL_NAME = "Sadim Hasan"
+
+
+class RegisterRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    email: EmailStr = Field(..., examples=[EXAMPLE_EMAIL])
+    password: str = Field(..., min_length=8, max_length=128, examples=[EXAMPLE_PASSWORD])
+    full_name: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=120,
+        examples=[EXAMPLE_FULL_NAME],
+    )
+
+
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    email: EmailStr = Field(..., examples=[EXAMPLE_EMAIL])
+    password: str = Field(..., min_length=1, max_length=128, examples=[EXAMPLE_PASSWORD])
+
+
+class UserResponse(BaseModel):
+    id: str = Field(..., examples=["6767a1b2c3d4e5f60718293a"])
+    email: EmailStr = Field(..., examples=[EXAMPLE_EMAIL])
+    full_name: str | None = Field(default=None, examples=[EXAMPLE_FULL_NAME])
+    is_active: bool = Field(..., examples=[True])
+    created_at: datetime
+
+
+class AccessTokenResponse(BaseModel):
+    access_token: str = Field(..., examples=["<access_token>"])
+    token_type: str = Field(default="bearer", examples=["bearer"])
+
+
+class LogoutResponse(BaseModel):
+    message: str = Field(default="Logged out successfully.", examples=["Logged out successfully."])
+
+
+class DeleteAccountResponse(BaseModel):
+    message: str = Field(
+        default="Account deleted successfully.",
+        examples=["Account deleted successfully."],
+    )
+
+
+class TokenPayload(BaseModel):
+    sub: str
+    type: str
+    iat: int
+    exp: int

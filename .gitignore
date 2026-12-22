@@ -1,0 +1,85 @@
+# ----------------------- Secrets & Environment -----------------------
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*credentials*.json
+*secret*.json
+
+# ------------------ Markdown & Agent Config (Per Policy) -------------
+# Permanently ignore all markdown docs and AI-agent rule files from git.
+*.md
+*.mdc
+Docs/
+.agents/
+**/.agents/
+.claude/
+**/.claude/
+.cursor/
+.github/copilot-instructions.md
+.playwright-mcp/
+
+# ----------------------- Python / Backend ----------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+.coverage.*
+*.egg-info/
+dist/
+build/
+
+# ----------------------- Node / Next.js / Frontend -------------------
+node_modules/
+.next/
+out/
+.turbo/
+.vercel/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.tsbuildinfo
+next-env.d.ts
+
+# ----------------------- Local Scripts, Data, Uploads & Logs ---------
+scripts/
+**/scripts/
+backend/start
+start.ps1
+*.ps1
+*.bat
+*.cmd
+*.exe
+*.dll
+data/
+uploads/
+tmp/
+temp/
+logs/
+*.log
+*.tmp
+
+# ----------------------- IDE & OS Junk -------------------------------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
