@@ -3,6 +3,7 @@
 import { ChevronLeft, ChevronRight, RotateCcw, X } from "lucide-react";
 import { StatusBadge } from "@/features/auth/status-badge";
 import { ExtractionPanel } from "@/features/extraction/extraction-panel";
+import { ValidationPanel } from "@/features/validation/validation-panel";
 import { SheetRowsTable } from "./sheet-rows-table";
 import type { DocumentItem, DocumentPagesResponse } from "./types";
 
@@ -207,6 +208,12 @@ export function PageInspector({
       </div>
 
       <ExtractionPanel
+        documentId={doc.document_id}
+        getToken={getToken}
+        refreshSession={refreshSession}
+      />
+
+      <ValidationPanel
         documentId={doc.document_id}
         getToken={getToken}
         refreshSession={refreshSession}

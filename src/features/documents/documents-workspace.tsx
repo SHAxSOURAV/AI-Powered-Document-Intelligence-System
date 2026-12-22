@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/features/auth/auth-provider";
 import { StatusBadge } from "@/features/auth/status-badge";
 import { AuthApiError } from "@/features/auth/types";
+import { CrossVerifyPanel } from "@/features/validation/cross-verify-panel";
 import {
   fetchDocumentPages,
   fetchDownloadUrl,
@@ -225,6 +226,7 @@ export function DocumentsWorkspace() {
         onDownload={(doc) => void handleDownload(doc)}
         onRetry={(doc) => void handleRetry(doc)}
       />
+      <CrossVerifyPanel items={items} getToken={getToken} />
       {selectedDoc && (
         <PageInspector
           doc={selectedDoc}

@@ -4,6 +4,7 @@ import { Sparkles } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { StatusBadge } from "@/features/auth/status-badge";
 import { AuthApiError } from "@/features/auth/types";
+import { ExtractionEditor } from "@/features/validation/extraction-editor";
 import { fetchExtractions, triggerExtraction } from "./api";
 import type { ExtractionItem } from "./types";
 
@@ -174,8 +175,16 @@ export function ExtractionPanel({ documentId, getToken, refreshSession }: Extrac
                 <FieldTile label="Currency" value={eff.currency} />
                 <FieldTile label="Subtotal" value={eff.subtotal} />
                 <FieldTile label="Tax" value={eff.tax} />
+                <FieldTile label="Discount" value={eff.discount} />
                 <FieldTile label="Total" value={eff.total} />
               </div>
+
+              <ExtractionEditor
+                documentId={documentId}
+                item={item}
+                getToken={getToken}
+                onSaved={load}
+              />
 
               {lineItems.length > 0 && (
                 <div className="overflow-x-auto rounded-lg border border-border-solid">

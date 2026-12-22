@@ -28,6 +28,7 @@ export interface ExtractionEffectiveData {
   currency?: string | null;
   subtotal?: string | null;
   tax?: string | null;
+  discount?: string | null;
   total?: string | null;
   business_key?: string | null;
   line_items?: ExtractionLineItem[];
