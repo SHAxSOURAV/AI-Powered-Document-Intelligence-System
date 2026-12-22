@@ -69,6 +69,11 @@ class Settings(BaseSettings):
     presigned_url_ttl_seconds: int = 600
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-haiku-5-5"
+    anthropic_escalation_model: str = "claude-sonnet-5-6"
+    llm_provider: Literal["anthropic", "ollama"] = "anthropic"
+    extraction_max_tokens: int = 8192
+    extraction_timeout_seconds: float = 60.0
+    extraction_concurrency: int = 10
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
     vision_timeout_seconds: float = 30.0

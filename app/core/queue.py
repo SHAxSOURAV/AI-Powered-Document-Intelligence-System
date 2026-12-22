@@ -5,6 +5,10 @@ from typing import Any
 
 from arq.connections import ArqRedis, RedisSettings, create_pool
 from fastapi import Request
+from redis.asyncio.retry import Retry
+from redis.backoff import ExponentialBackoff
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 
 def json_serializer(data: dict[str, Any]) -> bytes:
@@ -19,7 +23,13 @@ def json_deserializer(raw: bytes) -> dict[str, Any]:
 
 
 def get_arq_settings(redis_url: str) -> RedisSettings:
-    return RedisSettings.from_dsn(redis_url)
+    settings = RedisSettings.from_dsn(redis_url)
+    settings.conn_timeout = 5
+    settings.conn_retries = 10
+    settings.conn_retry_delay = 2
+    settings.retry = Retry(ExponentialBackoff(), 3)
+    settings.retry_on_error = [RedisConnectionError, RedisTimeoutError]
+    return settings
 
 
 async def create_arq_pool(redis_url: str) -> ArqRedis:

@@ -13,6 +13,8 @@ from app.features.auth.repository import UserRepository
 from app.features.auth.router import router as auth_router
 from app.features.documents.repository import DocumentRepository
 from app.features.documents.router import router as documents_router
+from app.features.extraction.repository import ExtractionRepository
+from app.features.extraction.router import router as extraction_router
 
 
 @asynccontextmanager
@@ -23,6 +25,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await ping_database(database)
     await UserRepository(database).ensure_indexes()
     await DocumentRepository(database).ensure_indexes()
+    await ExtractionRepository(database).ensure_indexes()
 
     redis_client = create_redis_client(settings) if settings.redis_url else None
     arq_pool = await create_arq_pool(settings.redis_url) if settings.redis_url else None
@@ -53,6 +56,7 @@ def create_app() -> FastAPI:
     )
     application.include_router(auth_router)
     application.include_router(documents_router)
+    application.include_router(extraction_router)
 
     @application.get("/api/v1/health", tags=["health"])
     async def health() -> JSONResponse:
