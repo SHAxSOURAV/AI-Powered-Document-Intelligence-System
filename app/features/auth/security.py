@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from typing import Literal
+from uuid import uuid4
 
 import jwt
 from jwt.exceptions import ExpiredSignatureError, InvalidTokenError
@@ -51,6 +52,7 @@ def _create_token(
         "type": token_type,
         "iat": now,
         "exp": now + expires_delta,
+        "jti": uuid4().hex,
     }
     return jwt.encode(payload, secret, algorithm=algorithm)
 

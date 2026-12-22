@@ -2,9 +2,11 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from redis.asyncio import Redis
 
 from app.core.config import Settings, get_settings
 from app.core.database import MongoDatabaseType, get_database
+from app.core.redis import get_optional_redis
 from app.features.auth.repository import UserRepository
 from app.features.auth.schemas import UserResponse
 from app.features.auth.service import AuthError, AuthService
@@ -21,8 +23,9 @@ def get_user_repository(
 def get_auth_service(
     repository: Annotated[UserRepository, Depends(get_user_repository)],
     settings: Annotated[Settings, Depends(get_settings)],
+    redis: Annotated[Redis | None, Depends(get_optional_redis)],
 ) -> AuthService:
-    return AuthService(repository=repository, settings=settings)
+    return AuthService(repository=repository, settings=settings, redis=redis)
 
 
 async def get_current_user(

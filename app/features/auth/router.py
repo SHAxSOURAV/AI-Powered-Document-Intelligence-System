@@ -75,6 +75,26 @@ async def login(
     return AccessTokenResponse(access_token=tokens.access_token)
 
 
+def _verify_origin(request: Request, settings: Settings) -> None:
+    origin = request.headers.get("origin")
+    if not origin:
+        return
+    allowed = {item.rstrip("/") for item in settings.cors_origin_list}
+    if origin.rstrip("/") not in allowed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"error_code": "UNTRUSTED_ORIGIN", "message": "Request origin is not allowed."},
+        )
+
+
+def _extract_bearer_token(request: Request) -> str | None:
+    header = request.headers.get("authorization", "")
+    if header.lower().startswith("bearer "):
+        token = header[7:].strip()
+        return token or None
+    return None
+
+
 @router.post("/refresh", response_model=AccessTokenResponse, status_code=status.HTTP_200_OK)
 async def refresh(
     request: Request,
@@ -82,6 +102,7 @@ async def refresh(
     service: Annotated[AuthService, Depends(get_auth_service)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AccessTokenResponse:
+    _verify_origin(request, settings)
     refresh_token = request.cookies.get(settings.refresh_cookie_name)
     if not refresh_token:
         raise HTTPException(
@@ -100,9 +121,15 @@ async def refresh(
 
 @router.post("/logout", response_model=LogoutResponse, status_code=status.HTTP_200_OK)
 async def logout(
+    request: Request,
     response: Response,
+    service: Annotated[AuthService, Depends(get_auth_service)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> LogoutResponse:
+    _verify_origin(request, settings)
+    access_token = _extract_bearer_token(request)
+    refresh_token = request.cookies.get(settings.refresh_cookie_name)
+    await service.revoke_tokens(access_token=access_token, refresh_token=refresh_token)
     _clear_refresh_cookie(response, settings)
     return LogoutResponse()
 

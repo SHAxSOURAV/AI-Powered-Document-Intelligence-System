@@ -1,6 +1,7 @@
 from typing import Any, NamedTuple
 
 from fastapi import status
+from redis.asyncio import Redis
 
 from app.core.config import Settings
 from app.features.auth.repository import DuplicateEmailError, UserRepository
@@ -15,6 +16,7 @@ from app.features.auth.security import (
     verify_dummy_password,
     verify_password,
 )
+from app.features.auth.token_store import is_jti_revoked, revoke_jti
 
 
 class TokenPair(NamedTuple):
@@ -41,9 +43,15 @@ def to_user_response(doc: dict[str, Any]) -> UserResponse:
 
 
 class AuthService:
-    def __init__(self, repository: UserRepository, settings: Settings) -> None:
+    def __init__(
+        self,
+        repository: UserRepository,
+        settings: Settings,
+        redis: Redis | None = None,
+    ) -> None:
         self._repository = repository
         self._settings = settings
+        self._redis = redis
 
     async def register(self, payload: RegisterRequest) -> UserResponse:
         email = str(payload.email).strip().lower()
@@ -101,6 +109,12 @@ class AuthService:
             claims = decode_refresh_token(refresh_token, self._settings)
         except TokenError as exc:
             raise AuthError(status.HTTP_401_UNAUTHORIZED, exc.error_code, exc.message) from exc
+        if await is_jti_revoked(self._redis, claims.jti):
+            raise AuthError(
+                status.HTTP_401_UNAUTHORIZED,
+                "INVALID_TOKEN",
+                "Token has been revoked.",
+            )
         user = await self._repository.find_by_id(claims.sub)
         if user is None:
             raise AuthError(
@@ -114,17 +128,42 @@ class AuthService:
                 "USER_INACTIVE",
                 "User account is inactive.",
             )
+        await revoke_jti(self._redis, claims.jti, claims.exp)
         user_id = str(user["_id"])
         return TokenPair(
             access_token=create_access_token(user_id, self._settings),
             refresh_token=create_refresh_token(user_id, self._settings),
         )
 
+    async def revoke_tokens(
+        self,
+        access_token: str | None,
+        refresh_token: str | None,
+    ) -> None:
+        if access_token:
+            try:
+                access_claims = decode_access_token(access_token, self._settings)
+                await revoke_jti(self._redis, access_claims.jti, access_claims.exp)
+            except TokenError:
+                pass
+        if refresh_token:
+            try:
+                refresh_claims = decode_refresh_token(refresh_token, self._settings)
+                await revoke_jti(self._redis, refresh_claims.jti, refresh_claims.exp)
+            except TokenError:
+                pass
+
     async def get_user_from_access_token(self, token: str) -> UserResponse:
         try:
             claims = decode_access_token(token, self._settings)
         except TokenError as exc:
             raise AuthError(status.HTTP_401_UNAUTHORIZED, exc.error_code, exc.message) from exc
+        if await is_jti_revoked(self._redis, claims.jti):
+            raise AuthError(
+                status.HTTP_401_UNAUTHORIZED,
+                "INVALID_TOKEN",
+                "Token has been revoked.",
+            )
         user = await self._repository.find_by_id(claims.sub)
         if user is None:
             raise AuthError(
