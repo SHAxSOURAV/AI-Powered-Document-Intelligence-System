@@ -122,3 +122,8 @@ class SheetRowsResponse(BaseModel):
     total_rows: int = 0
     has_more: bool = False
     rows: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class DocumentDeleteResponse(BaseModel):
+    document_id: str = Field(..., examples=[EXAMPLE_DOC_ID])
+    deleted: bool = Field(default=True, examples=[True])

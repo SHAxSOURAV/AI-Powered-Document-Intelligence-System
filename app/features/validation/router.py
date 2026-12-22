@@ -2,11 +2,15 @@
 
 from typing import Annotated
 
+from arq.connections import ArqRedis
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
+from redis.asyncio import Redis
 
 from app.core.config import Settings, get_settings
 from app.core.database import MongoDatabaseType, get_database
 from app.core.error_codes import ErrorCode
+from app.core.queue import get_arq_pool
+from app.core.redis import get_optional_redis
 from app.features.auth.dependencies import get_current_user
 from app.features.auth.schemas import UserResponse
 from app.features.documents.repository import DocumentRepository
@@ -39,11 +43,15 @@ def get_validation_service(
     database: Annotated[MongoDatabaseType, Depends(get_database)],
     val_repo: Annotated[ValidationRepository, Depends(get_validation_repository)],
     settings: Annotated[Settings, Depends(get_settings)],
+    arq_pool: Annotated[ArqRedis | None, Depends(get_arq_pool)],
+    redis: Annotated[Redis | None, Depends(get_optional_redis)],
 ) -> ValidationService:
     return ValidationService(
         doc_repo=DocumentRepository(database),
         val_repo=val_repo,
         settings=settings,
+        arq_pool=arq_pool,
+        redis=redis,
     )
 
 

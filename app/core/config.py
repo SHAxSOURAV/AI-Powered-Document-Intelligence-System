@@ -82,6 +82,15 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-4o-mini"
     vision_timeout_seconds: float = 30.0
     vision_max_tokens: int = 4096
+    embedding_provider: Literal["fastembed"] = "fastembed"
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    fastembed_cache_path: str = ""
+    search_chunk_tokens: int = 300
+    search_chunk_overlap_tokens: int = 40
+    search_qvec_cache_ttl: int = 3600
+    search_res_cache_ttl: int = 180
+    search_vector_index_name: str = "chunks_vector_index"
+    search_lexical_index_name: str = "chunks_lexical_index"
 
     @field_validator("jwt_expires_in", "jwt_refresh_expires_in")
     @classmethod

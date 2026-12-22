@@ -79,6 +79,9 @@ class _MemRedis:
             def incrby(self, k: str, n: int) -> None:
                 self._ops.append(("incrby", k, n))
 
+            def incr(self, k: str) -> None:
+                self._ops.append(("incrby", k, 1))
+
             def expire(self, k: str, s: int) -> None:
                 self._ops.append(("expire", k, s))
 

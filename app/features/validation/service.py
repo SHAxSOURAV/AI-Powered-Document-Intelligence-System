@@ -1,14 +1,18 @@
 """Task 3 validation service: validate, edit + re-validate, resolve, and cross-verify."""
 
+import logging
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
+from arq.connections import ArqRedis
 from bson import ObjectId
+from redis.asyncio import Redis
 
 from app.core.config import Settings
 from app.core.error_codes import ErrorCode
 from app.features.documents.repository import DocumentRepository
+from app.features.search.cache import bump_owner_cache_version
 from app.features.validation.cross_verifier import reconcile_extractions
 from app.features.validation.cross_verify_loader import (
     derive_doc_review_state,
@@ -29,6 +33,8 @@ from app.features.validation.schemas import (
 from app.features.validation.serializer import serialize_bson
 from app.shared.normalization import parse_decimal_money
 
+logger = logging.getLogger(__name__)
+
 
 class ValidationServiceError(Exception):
     def __init__(self, status_code: int, error_code: ErrorCode, message: str) -> None:
@@ -44,10 +50,24 @@ class ValidationService:
         doc_repo: DocumentRepository,
         val_repo: ValidationRepository,
         settings: Settings,
+        *,
+        arq_pool: ArqRedis | None = None,
+        redis: Redis | None = None,
     ) -> None:
         self._doc_repo = doc_repo
         self._val_repo = val_repo
         self._settings = settings
+        self._arq_pool = arq_pool
+        self._redis = redis
+
+    async def _schedule_search_reindex(self, owner_id: str, document_id: str) -> None:
+        await bump_owner_cache_version(self._redis, owner_id)
+        if self._arq_pool is None:
+            return
+        try:
+            await self._arq_pool.enqueue_job("index_document_search_job", document_id)
+        except Exception as exc:
+            logger.warning("Failed to enqueue search re-index for %s: %s", document_id, exc)
 
     def _tolerance(self, raw: str | None = None) -> Decimal:
         val = parse_decimal_money(raw or self._settings.math_rounding_tolerance)
@@ -182,6 +202,7 @@ class ValidationService:
         ext["effective_data"] = updated_eff
         report = await self.validate_extraction(owner_id=owner_id, doc=doc, extraction=ext)
         await self._sync_document_review_state(owner_id, document_id)
+        await self._schedule_search_reindex(owner_id, document_id)
         serialized_eff: dict[str, Any] = serialize_bson(updated_eff)
         return ExtractionEditResponse(
             extraction_id=extraction_id,
@@ -225,6 +246,7 @@ class ValidationService:
                     ext_id, {"review_status": status_val, "needs_review": False}
                 )
         await self._sync_document_review_state(owner_id, document_id)
+        await self._schedule_search_reindex(owner_id, document_id)
         return updated
 
     async def cross_verify(

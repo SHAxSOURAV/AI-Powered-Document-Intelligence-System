@@ -30,6 +30,7 @@ from app.features.documents.schemas import (
 )
 from app.features.documents.upload_pipeline import process_single_upload
 from app.features.processing.progress import read_progress
+from app.features.search.cache import bump_owner_cache_version
 
 
 class DocumentServiceError(Exception):
@@ -127,6 +128,7 @@ class DocumentService:
             batch_status = "rejected"
         else:
             await self._repo.update_job_status(job["_id"], "queued", total_documents=len(accepted))
+            await bump_owner_cache_version(self._redis, owner_id)
             batch_status = "queued"
 
         response = UploadBatchResponse(

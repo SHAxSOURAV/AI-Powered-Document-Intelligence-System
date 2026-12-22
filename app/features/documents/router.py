@@ -26,9 +26,11 @@ from app.core.redis import get_optional_redis
 from app.core.storage import ObjectStorage, R2ObjectStorage
 from app.features.auth.dependencies import get_current_user
 from app.features.auth.schemas import UserResponse
+from app.features.documents.cascade import DocumentActiveError, cascade_delete_document
 from app.features.documents.events import TERMINAL_STATUSES, stream_document_events
 from app.features.documents.repository import DocumentRepository
 from app.features.documents.schemas import (
+    DocumentDeleteResponse,
     DocumentListResponse,
     DocumentPagesResponse,
     DocumentStatusResponse,
@@ -255,3 +257,32 @@ async def reprocess_document(
         )
     except DocumentServiceError as exc:
         raise _to_http(exc) from exc
+
+
+@router.delete("/{document_id}", response_model=DocumentDeleteResponse)
+async def delete_document(
+    document_id: str,
+    current_user: Annotated[UserResponse, Depends(get_current_user)],
+    database: Annotated[MongoDatabaseType, Depends(get_database)],
+    redis: Annotated[Redis | None, Depends(get_optional_redis)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> DocumentDeleteResponse:
+    try:
+        deleted = await cascade_delete_document(
+            database=database,
+            storage=_get_storage(settings),
+            redis=redis,
+            owner_id=current_user.id,
+            document_id=document_id,
+        )
+    except DocumentActiveError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"error_code": "REPROCESS_IN_PROGRESS", "message": str(exc)},
+        ) from exc
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error_code": "DOCUMENT_NOT_FOUND", "message": "Document not found."},
+        )
+    return DocumentDeleteResponse(document_id=document_id, deleted=True)

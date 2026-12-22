@@ -14,7 +14,7 @@ MongoDatabaseType = AsyncDatabase[dict[str, Any]]
 def create_mongo_client(settings: Settings) -> MongoClientType:
     return AsyncMongoClient(
         settings.mongodb_uri,
-        server_api=ServerApi(version="1", strict=True, deprecation_errors=True),
+        server_api=ServerApi(version="1", strict=False, deprecation_errors=True),
     )
 
 

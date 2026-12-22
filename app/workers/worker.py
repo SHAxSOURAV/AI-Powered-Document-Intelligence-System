@@ -24,6 +24,9 @@ from app.features.processing.progress import (
     set_worker_heartbeat,
     update_stage,
 )
+from app.features.search.embedder import FastEmbedProvider
+from app.features.search.indexer import index_document_search
+from app.features.search.repository import SearchRepository
 from app.features.validation.repository import ValidationRepository
 from app.features.validation.service import ValidationService
 
@@ -47,9 +50,11 @@ async def startup(ctx: dict[str, Any]) -> None:
     repo = DocumentRepository(database)
     ext_repo = ExtractionRepository(database)
     val_repo = ValidationRepository(database)
+    search_repo = SearchRepository(database)
     await repo.ensure_indexes()
     await ext_repo.ensure_indexes()
     await val_repo.ensure_indexes()
+    await search_repo.ensure_indexes()
 
     redis_client = create_redis_client(settings)
     storage = R2ObjectStorage(
@@ -60,11 +65,17 @@ async def startup(ctx: dict[str, Any]) -> None:
         region_name=settings.aws_region,
     )
     extractor = AnthropicExtractor(settings)
+    embedder = FastEmbedProvider(
+        model_name=settings.embedding_model,
+        cache_dir=settings.fastembed_cache_path or None,
+    )
     ctx["settings"] = settings
     ctx["mongo_client"] = mongo_client
     ctx["repo"] = repo
     ctx["ext_repo"] = ext_repo
     ctx["val_repo"] = val_repo
+    ctx["search_repo"] = search_repo
+    ctx["embedder"] = embedder
     ctx["redis_state"] = redis_client
     ctx["storage"] = storage
     ctx["extractor"] = extractor
@@ -135,6 +146,18 @@ async def process_pdf_batch_job(
     )
 
 
+async def index_document_search_job(ctx: dict[str, Any], document_id: str) -> int:
+    return await index_document_search(
+        document_id=document_id,
+        doc_repo=ctx["repo"],
+        val_repo=ctx["val_repo"],
+        search_repo=ctx["search_repo"],
+        embedder=ctx["embedder"],
+        redis=ctx.get("redis_state"),
+        settings=ctx["settings"],
+    )
+
+
 async def extract_document_job(
     ctx: dict[str, Any],
     document_id: str,
@@ -167,6 +190,18 @@ async def extract_document_job(
             )
             await val_service.validate_document(
                 owner_id=str(doc["owner_id"]), document_id=document_id
+            )
+        if ctx.get("search_repo") is not None and ctx.get("embedder") is not None:
+            if redis_client is not None:
+                await update_stage(redis_client, document_id, "indexing")
+            await index_document_search(
+                document_id=document_id,
+                doc_repo=repo,
+                val_repo=ctx["val_repo"],
+                search_repo=ctx["search_repo"],
+                embedder=ctx["embedder"],
+                redis=redis_client,
+                settings=ctx["settings"],
             )
         await repo.update_document(
             document_id, {"extraction_status": "completed", "extraction_error_code": None}
@@ -208,6 +243,7 @@ class WorkerSettings:
         func(process_document_job, timeout=1800, keep_result=3600, max_tries=3),
         func(process_pdf_batch_job, timeout=600, keep_result=3600, max_tries=3),
         func(extract_document_job, timeout=1800, keep_result=3600, max_tries=EXTRACT_MAX_TRIES),
+        func(index_document_search_job, timeout=900, keep_result=3600, max_tries=3),
     ]
     cron_jobs = [cron(worker_heartbeat_job, minute=set(range(60)), run_at_startup=True)]
     on_startup = startup

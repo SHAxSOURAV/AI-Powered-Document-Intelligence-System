@@ -18,6 +18,8 @@ from app.features.documents.router import router as documents_router
 from app.features.extraction.repository import ExtractionRepository
 from app.features.extraction.router import router as extraction_router
 from app.features.processing.progress import read_worker_heartbeat
+from app.features.search.repository import SearchRepository
+from app.features.search.router import router as search_router
 from app.features.validation.repository import ValidationRepository
 from app.features.validation.router import router as validation_router
 
@@ -32,6 +34,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await DocumentRepository(database).ensure_indexes()
     await ExtractionRepository(database).ensure_indexes()
     await ValidationRepository(database).ensure_indexes()
+    await SearchRepository(database).ensure_indexes()
 
     redis_client = create_redis_client(settings) if settings.redis_url else None
     arq_pool = await create_arq_pool(settings.redis_url) if settings.redis_url else None
@@ -72,6 +75,7 @@ def create_app() -> FastAPI:
     )
     application.add_middleware(RequestIDMiddleware)
     application.include_router(auth_router)
+    application.include_router(search_router)
     application.include_router(documents_router)
     application.include_router(extraction_router)
     application.include_router(validation_router)
