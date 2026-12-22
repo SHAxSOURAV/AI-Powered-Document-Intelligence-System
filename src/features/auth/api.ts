@@ -1,6 +1,6 @@
+import { parseApiError } from "@/shared/api-error";
 import {
   type AccessTokenResponse,
-  type ApiErrorDetail,
   AuthApiError,
   type AuthUser,
   type LoginPayload,
@@ -21,28 +21,6 @@ function getOptionalApiKeyHeader(): Record<string, string> {
   return apiKey ? { "X-API-Key": apiKey } : {};
 }
 
-async function parseError(response: Response): Promise<AuthApiError> {
-  let code = "REQUEST_FAILED";
-  let message = `Request failed with status ${response.status}.`;
-  try {
-    const body = (await response.json()) as {
-      detail?: ApiErrorDetail | string | Array<{ msg?: string }>;
-    };
-    if (body.detail && typeof body.detail === "object" && !Array.isArray(body.detail)) {
-      if (body.detail.error_code) code = body.detail.error_code;
-      if (body.detail.message) message = body.detail.message;
-    } else if (typeof body.detail === "string") {
-      message = body.detail;
-    } else if (Array.isArray(body.detail) && body.detail[0]?.msg) {
-      code = "VALIDATION_ERROR";
-      message = body.detail[0].msg;
-    }
-  } catch {
-    // Keep fallback status error when body is not JSON.
-  }
-  return new AuthApiError(response.status, code, message);
-}
-
 async function requestJson<T>(
   path: string,
   options: RequestInit = {},
@@ -59,7 +37,7 @@ async function requestJson<T>(
     credentials: "include",
   });
   if (!response.ok) {
-    throw await parseError(response);
+    throw await parseApiError(response);
   }
   return (await response.json()) as T;
 }

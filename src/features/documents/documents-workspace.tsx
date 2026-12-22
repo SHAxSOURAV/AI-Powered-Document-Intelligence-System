@@ -6,9 +6,11 @@ import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/features/auth/auth-provider";
 import { StatusBadge } from "@/features/auth/status-badge";
 import { AuthApiError } from "@/features/auth/types";
+import { SearchBarPanel } from "@/features/search/search-bar-panel";
 import { CrossVerifyPanel } from "@/features/validation/cross-verify-panel";
 import {
   fetchDocumentPages,
+  fetchDocumentStatus,
   fetchDownloadUrl,
   listDocuments,
   reprocessDocument,
@@ -217,6 +219,24 @@ export function DocumentsWorkspace() {
         activeAcceptedCount={activeAcceptedCount}
         onUpload={handleUpload}
         onDismissResult={() => setLastResult(null)}
+      />
+      <SearchBarPanel
+        getToken={getToken}
+        onSelectDocumentId={(docId) => {
+          const match = items.find((d) => d.document_id === docId);
+          if (match) {
+            void handleInspect(match);
+            return;
+          }
+          void (async () => {
+            try {
+              const fetched = await withAuthRetry((token) => fetchDocumentStatus(token, docId));
+              if (fetched) await handleInspect(fetched);
+            } catch (err) {
+              setError(err instanceof Error ? err.message : "Could not open document.");
+            }
+          })();
+        }}
       />
       <DocumentsTable
         items={items}

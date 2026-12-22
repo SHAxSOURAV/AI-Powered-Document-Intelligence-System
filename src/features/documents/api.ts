@@ -1,5 +1,7 @@
 import { AuthApiError } from "@/features/auth/types";
+import { parseApiError } from "@/shared/api-error";
 import type {
+  DocumentItem,
   DocumentListResponse,
   DocumentPagesResponse,
   DownloadUrlResponse,
@@ -16,25 +18,6 @@ function getBaseUrl(): string {
   return url.replace(/\/+$/, "");
 }
 
-async function parseError(response: Response): Promise<AuthApiError> {
-  let code = "REQUEST_FAILED";
-  let message = `HTTP ${response.status}`;
-  try {
-    const body = (await response.json()) as {
-      detail?: { error_code?: string; message?: string } | string;
-    };
-    if (body.detail && typeof body.detail === "object") {
-      if (body.detail.error_code) code = body.detail.error_code;
-      if (body.detail.message) message = body.detail.message;
-    } else if (typeof body.detail === "string") {
-      message = body.detail;
-    }
-  } catch {
-    // Keep fallback status error when body is not JSON.
-  }
-  return new AuthApiError(response.status, code, message);
-}
-
 async function apiRequest<T>(path: string, token: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
@@ -46,7 +29,7 @@ async function apiRequest<T>(path: string, token: string, options: RequestInit =
     credentials: "include",
   });
   if (!response.ok) {
-    throw await parseError(response);
+    throw await parseApiError(response, `HTTP ${response.status}`);
   }
   return (await response.json()) as T;
 }
@@ -94,6 +77,10 @@ export function reprocessDocument(
     method: "POST",
     body: JSON.stringify({ page_numbers: pageNumbers ?? null, enable_ocr: true }),
   });
+}
+
+export function fetchDocumentStatus(token: string, documentId: string): Promise<DocumentItem> {
+  return apiRequest<DocumentItem>(`/documents/${documentId}/status`, token, { method: "GET" });
 }
 
 export function fetchSheetRows(

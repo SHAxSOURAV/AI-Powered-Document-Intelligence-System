@@ -1,4 +1,5 @@
 import { AuthApiError } from "@/features/auth/types";
+import { parseApiError } from "@/shared/api-error";
 import type {
   CrossVerifyResult,
   RevisionListResponse,
@@ -24,20 +25,7 @@ async function req<T>(path: string, token: string, init: RequestInit): Promise<T
     credentials: "include",
   });
   if (!res.ok) {
-    let message = `HTTP ${res.status}`;
-    let code = "REQUEST_FAILED";
-    try {
-      const body = (await res.json()) as {
-        detail?: { error_code?: string; message?: string } | string;
-      };
-      if (body.detail && typeof body.detail === "object") {
-        if (body.detail.error_code) code = body.detail.error_code;
-        if (body.detail.message) message = body.detail.message;
-      }
-    } catch {
-      // Fallback to status.
-    }
-    throw new AuthApiError(res.status, code, message);
+    throw await parseApiError(res, `HTTP ${res.status}`);
   }
   return (await res.json()) as T;
 }
