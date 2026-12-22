@@ -39,6 +39,7 @@ async def finalize_pdf_status(
     total_pages: int,
     repo: DocumentRepository,
     redis: Redis | None,
+    owner_id: str | None = None,
 ) -> str | None:
     """Derive final document status from exact MongoDB counts (race-free across workers)."""
     completed, failed = await repo.count_pages_by_status(document_id)
@@ -67,7 +68,7 @@ async def finalize_pdf_status(
     await repo.close_latest_history_attempt(document_id, final_status, error_code)
     if redis is not None:
         await increment_progress(
-            redis, document_id, status=final_status, current_stage=final_status
+            redis, document_id, owner_id=owner_id, status=final_status, current_stage=final_status
         )
     await repo.refresh_job_status(job_id)
     return final_status
@@ -107,6 +108,7 @@ async def process_pdf_batch_pipeline(
     storage: ObjectStorage,
     redis: Redis | None,
     settings: Settings,
+    arq_pool: ArqRedis | None = None,
     enable_ocr: bool = True,
     only_pages: list[int] | None = None,
 ) -> str:
@@ -141,9 +143,14 @@ async def process_pdf_batch_pipeline(
         await repo.upsert_pages_bulk(batch)
         ok_count = sum(1 for item in batch if item.status == "completed")
         err_count = sum(1 for item in batch if item.status == "failed")
+        owner_id = str(doc["owner_id"]) if doc.get("owner_id") else None
         if redis is not None and (ok_count or err_count):
             await increment_progress(
-                redis, document_id, processed_delta=ok_count, failed_delta=err_count
+                redis,
+                document_id,
+                owner_id=owner_id,
+                processed_delta=ok_count,
+                failed_delta=err_count,
             )
         final_status = await finalize_pdf_status(
             document_id=document_id,
@@ -151,7 +158,21 @@ async def process_pdf_batch_pipeline(
             total_pages=int(doc.get("total_pages", end_page)),
             repo=repo,
             redis=redis,
+            owner_id=owner_id,
         )
+        if final_status in ("completed", "partial_failure") and arq_pool is not None:
+            from app.features.processing.auto_extract import maybe_enqueue_auto_extraction
+
+            await maybe_enqueue_auto_extraction(
+                document_id=document_id,
+                owner_id=owner_id,
+                file_kind=str(doc.get("file_kind") or "pdf"),
+                final_status=final_status,
+                repo=repo,
+                arq_pool=arq_pool,
+                redis=redis,
+                settings=settings,
+            )
         return final_status or "batch_completed"
     finally:
         local_path.unlink(missing_ok=True)

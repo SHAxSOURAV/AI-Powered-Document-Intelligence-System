@@ -10,6 +10,7 @@ from app.core.error_codes import ErrorCode
 from app.features.documents.locks import acquire_lock, release_lock, reprocess_lock_key
 from app.features.documents.repository import DocumentRepository
 from app.features.documents.schemas import ReprocessRequest, ReprocessResponse
+from app.features.processing.progress import update_stage
 
 ACTIVE_JOB_STATUSES = frozenset({"queued", "processing"})
 
@@ -90,6 +91,14 @@ async def execute_reprocess(
     except Exception:
         await release_lock(redis, lock_key, token)
         raise
+    if redis is not None:
+        await update_stage(
+            redis,
+            document_id,
+            "extracting" if payload.scope == "extraction_only" else "queued",
+            status="queued",
+            owner_id=owner_id,
+        )
     return (
         ReprocessResponse(
             document_id=document_id,

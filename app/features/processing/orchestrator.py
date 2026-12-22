@@ -14,6 +14,7 @@ from app.core.config import Settings
 from app.core.error_codes import ErrorCode
 from app.core.storage import ObjectStorage
 from app.features.documents.repository import DocumentRepository
+from app.features.processing.auto_extract import maybe_enqueue_auto_extraction
 from app.features.processing.image_runner import process_image_file
 from app.features.processing.pdf.batch_runner import process_pdf_page_range
 from app.features.processing.pdf_fanout import (
@@ -53,6 +54,7 @@ async def process_document_pipeline(
         return "missing"
 
     file_kind: str = doc["file_kind"]
+    owner_id = str(doc["owner_id"]) if doc.get("owner_id") else None
     ext = Path(str(doc["original_filename"])).suffix.lower() or f".{file_kind}"
     temp_dir = Path(tempfile.gettempdir()) / "docintel_worker"
     temp_dir.mkdir(parents=True, exist_ok=True)
@@ -62,7 +64,7 @@ async def process_document_pipeline(
         document_id, {"status": "processing", "current_stage": "parsing", "error_code": None}
     )
     if redis is not None:
-        await update_stage(redis, document_id, "parsing")
+        await update_stage(redis, document_id, "parsing", owner_id=owner_id)
     try:
         await asyncio.to_thread(storage.download_file, str(doc["storage_key"]), local_path)
         completed_pages = await repo.get_completed_page_numbers(document_id)
@@ -74,7 +76,11 @@ async def process_document_pipeline(
             await repo.update_document(document_id, {"total_pages": total_pages})
             if redis is not None:
                 await init_progress(
-                    redis, document_id, total_pages, already_processed=len(completed_pages)
+                    redis,
+                    document_id,
+                    total_pages,
+                    owner_id=owner_id,
+                    already_processed=len(completed_pages),
                 )
 
             ranges = build_page_ranges(total_pages, settings.pdf_batch_size)
@@ -108,7 +114,11 @@ async def process_document_pipeline(
                 err_count = sum(1 for item in batch if item.status == "failed")
                 if redis is not None and (ok_count or err_count):
                     await increment_progress(
-                        redis, document_id, processed_delta=ok_count, failed_delta=err_count
+                        redis,
+                        document_id,
+                        owner_id=owner_id,
+                        processed_delta=ok_count,
+                        failed_delta=err_count,
                     )
 
             final_status = await finalize_pdf_status(
@@ -117,6 +127,17 @@ async def process_document_pipeline(
                 total_pages=total_pages,
                 repo=repo,
                 redis=redis,
+                owner_id=owner_id,
+            )
+            await maybe_enqueue_auto_extraction(
+                document_id=document_id,
+                owner_id=owner_id,
+                file_kind=file_kind,
+                final_status=final_status,
+                repo=repo,
+                arq_pool=arq_pool,
+                redis=redis,
+                settings=settings,
             )
             return final_status or "processing"
 
@@ -144,6 +165,7 @@ async def process_document_pipeline(
                 await increment_progress(
                     redis,
                     document_id,
+                    owner_id=owner_id,
                     processed_delta=ok_count,
                     failed_delta=err_count,
                     status=final_status,
@@ -155,6 +177,16 @@ async def process_document_pipeline(
                 None if final_status == "completed" else ErrorCode.OCR_FAILED.value,
             )
             await repo.refresh_job_status(doc["job_id"])
+            await maybe_enqueue_auto_extraction(
+                document_id=document_id,
+                owner_id=owner_id,
+                file_kind=file_kind,
+                final_status=final_status,
+                repo=repo,
+                arq_pool=arq_pool,
+                redis=redis,
+                settings=settings,
+            )
             return final_status
 
         if file_kind in ("xlsx", "xls"):
@@ -192,6 +224,7 @@ async def process_document_pipeline(
             await increment_progress(
                 redis,
                 document_id,
+                owner_id=owner_id,
                 processed_delta=len(sheets),
                 status=final_status,
                 current_stage="completed" if final_status == "completed" else final_status,
@@ -219,7 +252,12 @@ async def process_document_pipeline(
         )
         if redis is not None:
             await increment_progress(
-                redis, document_id, failed_delta=1, status="failed", current_stage="failed"
+                redis,
+                document_id,
+                owner_id=owner_id,
+                failed_delta=1,
+                status="failed",
+                current_stage="failed",
             )
         await repo.refresh_job_status(doc["job_id"])
         return "failed"

@@ -258,8 +258,10 @@ async def test_me_requires_valid_bearer_access_token(
     assert me_expired.json()["detail"]["error_code"] == "TOKEN_EXPIRED"
 
 
-async def test_delete_me_removes_user_and_clears_cookie(client: AsyncClient) -> None:
-    unauth = await client.delete("/api/v1/auth/me")
+async def test_delete_me_requires_password_and_clears_cookie(client: AsyncClient) -> None:
+    unauth = await client.request(
+        "DELETE", "/api/v1/auth/me", json={"password": "StrongPassword1!"}
+    )
     assert unauth.status_code == 401
 
     await client.post(
@@ -271,18 +273,24 @@ async def test_delete_me_removes_user_and_clears_cookie(client: AsyncClient) -> 
         json={"email": "del@example.com", "password": "StrongPassword1!"},
     )
     access_token = login_res.json()["access_token"]
+    headers = {"Authorization": f"Bearer {access_token}"}
 
-    del_res = await client.delete(
-        "/api/v1/auth/me",
-        headers={"Authorization": f"Bearer {access_token}"},
+    missing_pw = await client.delete("/api/v1/auth/me", headers=headers)
+    assert missing_pw.status_code == 422
+
+    wrong_pw = await client.request(
+        "DELETE", "/api/v1/auth/me", headers=headers, json={"password": "WrongPassword!"}
+    )
+    assert wrong_pw.status_code == 401
+    assert wrong_pw.json()["detail"]["error_code"] == "INVALID_PASSWORD"
+
+    del_res = await client.request(
+        "DELETE", "/api/v1/auth/me", headers=headers, json={"password": "StrongPassword1!"}
     )
     assert del_res.status_code == 200
     assert del_res.json()["message"] == "Account deleted successfully."
 
-    me_after = await client.get(
-        "/api/v1/auth/me",
-        headers={"Authorization": f"Bearer {access_token}"},
-    )
+    me_after = await client.get("/api/v1/auth/me", headers=headers)
     assert me_after.status_code == 401
 
     refresh_after = await client.post("/api/v1/auth/refresh")

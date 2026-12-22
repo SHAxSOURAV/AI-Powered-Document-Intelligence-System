@@ -93,6 +93,7 @@ class DocumentListItemDTO(BaseModel):
     total_sheets: int = 0
     warnings: list[str] = Field(default_factory=list)
     error_code: str | None = None
+    review_status: str | None = None
     created_at: datetime
     updated_at: datetime
 

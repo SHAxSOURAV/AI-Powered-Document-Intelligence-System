@@ -179,7 +179,20 @@ class AuthService:
             )
         return to_user_response(user)
 
-    async def delete_account(self, user_id: str) -> None:
+    async def delete_account(self, user_id: str, password: str) -> None:
+        user = await self._repository.find_by_id(user_id)
+        if user is None:
+            raise AuthError(
+                status.HTTP_404_NOT_FOUND,
+                "USER_NOT_FOUND",
+                "User account not found.",
+            )
+        if not verify_password(password, str(user.get("password_hash", ""))):
+            raise AuthError(
+                status.HTTP_401_UNAUTHORIZED,
+                "INVALID_PASSWORD",
+                "Incorrect password.",
+            )
         deleted = await self._repository.delete_by_id(user_id)
         if not deleted:
             raise AuthError(

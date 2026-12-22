@@ -1,6 +1,7 @@
 """REST endpoints for triggering async AI extraction and reading paginated results."""
 
 from typing import Annotated
+from uuid import uuid4
 
 from arq.connections import ArqRedis
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -21,6 +22,7 @@ from app.features.extraction.schemas import (
     ExtractionListResponse,
     ExtractTriggerResponse,
 )
+from app.features.processing.progress import update_stage
 
 router = APIRouter(prefix="/api/v1/documents", tags=["extraction"])
 
@@ -86,20 +88,44 @@ async def trigger_extraction(
             },
         )
     try:
+        job_id = f"extract:{document_id}:{uuid4().hex[:8]}"
+        await doc_repo.update_document(
+            document_id, {"extraction_status": "queued", "extraction_error_code": None}
+        )
         job = await arq_pool.enqueue_job(
             "extract_document_job",
             document_id,
             lock_token=token,
             lock_key=lock_key,
-            _job_id=f"extract:{document_id}",
+            _job_id=job_id,
         )
+        if job is None:
+            await release_lock(redis, lock_key, token)
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "error_code": ErrorCode.EXTRACTION_IN_PROGRESS.value,
+                    "message": "Extraction is already queued for this document.",
+                },
+            )
+        if redis is not None:
+            await update_stage(
+                redis,
+                document_id,
+                "extracting",
+                status="processing",
+                owner_id=current_user.id,
+                extraction_status="queued",
+            )
+    except HTTPException:
+        raise
     except Exception:
         await release_lock(redis, lock_key, token)
         raise
     return ExtractTriggerResponse(
         document_id=document_id,
         status="queued",
-        job_id=job.job_id if job is not None else f"extract:{document_id}",
+        job_id=job.job_id,
     )
 
 

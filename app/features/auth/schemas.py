@@ -44,6 +44,10 @@ class LogoutResponse(BaseModel):
     message: str = Field(default="Logged out successfully.", examples=["Logged out successfully."])
 
 
+class DeleteAccountRequest(BaseModel):
+    password: str = Field(..., min_length=1, max_length=128, examples=[EXAMPLE_PASSWORD])
+
+
 class DeleteAccountResponse(BaseModel):
     message: str = Field(
         default="Account deleted successfully.",

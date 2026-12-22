@@ -65,6 +65,10 @@ class _StubDocRepo:
     async def find_document(self, document_id: str, owner_id: str | None = None) -> Any:
         return self._doc if document_id == str(self._doc["_id"]) else None
 
+    async def update_document(self, document_id: str, updates: dict[str, Any]) -> None:
+        if document_id == str(self._doc["_id"]):
+            self._doc.update(updates)
+
     async def list_pages_paginated(self, document_id: str, **kwargs: Any) -> Any:
         return (
             [

@@ -187,7 +187,7 @@ def build_hybrid_pipeline(
     filters: dict[str, Any],
     range_match: dict[str, Any] | None,
 ) -> list[dict[str, Any]]:
-    branch_limit = min(200, max(limit * 8, 80)) if range_match else min(100, max(limit * 4, 40))
+    branch_limit = min(120, max(limit * 4, 40)) if range_match else min(60, max(limit * 3, 30))
     vec_branch: list[dict[str, Any]] = [
         {
             "$vectorSearch": {
@@ -195,7 +195,7 @@ def build_hybrid_pipeline(
                 "path": "embedding",
                 "queryVector": query_vector,
                 "filter": build_vector_filter(owner_id=owner_id, **filters),
-                "numCandidates": max(100, branch_limit * 10),
+                "numCandidates": max(60, branch_limit * 6),
                 "limit": branch_limit,
             }
         }
@@ -227,3 +227,23 @@ def build_hybrid_pipeline(
         {"$project": {"embedding": 0, "scoreDetails": {"$meta": "scoreDetails"}}},
         {"$limit": limit},
     ]
+
+
+def filter_hybrid_rows_by_lexical_gate(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep only lexical-matched rows in hybrid mode to drop noisy vector-only hits."""
+    gated: list[dict[str, Any]] = []
+    for row in rows:
+        sd = row.get("scoreDetails")
+        details = sd.get("details") if isinstance(sd, dict) else None
+        if not isinstance(details, list):
+            gated.append(row)
+            continue
+        lex_score = 0.0
+        for entry in details:
+            if isinstance(entry, dict) and entry.get("inputPipelineName") == "lexical":
+                raw_val = entry.get("value")
+                lex_score = float(raw_val) if raw_val is not None else 0.0
+                break
+        if lex_score > 0.0:
+            gated.append(row)
+    return gated

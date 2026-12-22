@@ -111,7 +111,10 @@ class _FakeSearchRepo(SearchRepository):
                 "document_id": self.shared_doc_id,
                 "chunk_type": "page_chunk",
                 "page_number": 2,
-                "scoreDetails": {"value": 0.031},
+                "scoreDetails": {
+                    "value": 0.031,
+                    "details": [{"inputPipelineName": "lexical", "value": 1.2}],
+                },
                 "text": "Cloud hosting bill",
                 "currency": "USD",
                 "status": "verified",
@@ -122,11 +125,31 @@ class _FakeSearchRepo(SearchRepository):
                 "document_id": self.shared_doc_id,
                 "chunk_type": "invoice_summary",
                 "page_number": 1,
-                "scoreDetails": {"value": 0.025},
+                "scoreDetails": {
+                    "value": 0.025,
+                    "details": [{"inputPipelineName": "lexical", "value": 0.7}],
+                },
                 "text": "Duplicate chunk for same document",
                 "currency": "USD",
                 "status": "verified",
                 "total": Decimal128("1200.50"),
+            },
+            {
+                "_id": ObjectId(),
+                "document_id": ObjectId(),
+                "chunk_type": "page_chunk",
+                "page_number": 1,
+                "scoreDetails": {
+                    "value": 0.008,
+                    "details": [
+                        {"inputPipelineName": "lexical", "value": 0.0},
+                        {"inputPipelineName": "vector", "value": 0.77},
+                    ],
+                },
+                "text": "Unrelated vector noise screenshot",
+                "currency": "BDT",
+                "status": "completed",
+                "total": Decimal128("0.00"),
             },
         ]
 

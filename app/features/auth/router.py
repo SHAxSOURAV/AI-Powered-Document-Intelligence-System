@@ -6,6 +6,7 @@ from app.core.config import Settings, get_settings
 from app.features.auth.dependencies import get_auth_service, get_current_user
 from app.features.auth.schemas import (
     AccessTokenResponse,
+    DeleteAccountRequest,
     DeleteAccountResponse,
     LoginRequest,
     LogoutResponse,
@@ -143,14 +144,19 @@ async def read_me(
 
 @router.delete("/me", response_model=DeleteAccountResponse, status_code=status.HTTP_200_OK)
 async def delete_me(
+    payload: DeleteAccountRequest,
+    request: Request,
     response: Response,
     current_user: Annotated[UserResponse, Depends(get_current_user)],
     service: Annotated[AuthService, Depends(get_auth_service)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> DeleteAccountResponse:
     try:
-        await service.delete_account(current_user.id)
+        await service.delete_account(current_user.id, payload.password)
     except AuthError as exc:
         raise _to_http_exception(exc) from exc
+    access_token = _extract_bearer_token(request)
+    refresh_token = request.cookies.get(settings.refresh_cookie_name)
+    await service.revoke_tokens(access_token=access_token, refresh_token=refresh_token)
     _clear_refresh_cookie(response, settings)
     return DeleteAccountResponse()

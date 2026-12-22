@@ -1,6 +1,5 @@
 """HTTP routes for upload, status, SSE events, pages, downloads, and reprocess."""
 
-from collections.abc import AsyncIterable
 from typing import Annotated
 
 from arq.connections import ArqRedis
@@ -11,12 +10,10 @@ from fastapi import (
     Header,
     HTTPException,
     Query,
-    Request,
     Response,
     UploadFile,
     status,
 )
-from fastapi.sse import EventSourceResponse, ServerSentEvent
 from redis.asyncio import Redis
 
 from app.core.config import Settings, get_settings
@@ -27,7 +24,13 @@ from app.core.storage import ObjectStorage, R2ObjectStorage
 from app.features.auth.dependencies import get_current_user
 from app.features.auth.schemas import UserResponse
 from app.features.documents.cascade import DocumentActiveError, cascade_delete_document
-from app.features.documents.events import TERMINAL_STATUSES, stream_document_events
+from app.features.documents.events import TERMINAL_STATUSES
+from app.features.documents.events_router import (
+    events_router,
+)
+from app.features.documents.events_router import (
+    get_document_repository as get_document_repository,
+)
 from app.features.documents.repository import DocumentRepository
 from app.features.documents.schemas import (
     DocumentDeleteResponse,
@@ -60,12 +63,6 @@ def _get_storage(settings: Settings) -> ObjectStorage | None:
         secret_access_key=settings.aws_secret_access_key,
         region_name=settings.aws_region,
     )
-
-
-def get_document_repository(
-    database: Annotated[MongoDatabaseType, Depends(get_database)],
-) -> DocumentRepository:
-    return DocumentRepository(database)
 
 
 def get_document_service(
@@ -114,6 +111,9 @@ async def upload_documents(
         raise _to_http(exc) from exc
 
 
+router.include_router(events_router)
+
+
 @router.get("/{document_id}/status", response_model=DocumentStatusResponse)
 async def get_document_status(
     document_id: str,
@@ -128,33 +128,6 @@ async def get_document_status(
     if result.status not in TERMINAL_STATUSES:
         response.headers["Retry-After"] = "2"
     return result
-
-
-@router.get("/{document_id}/events", response_class=EventSourceResponse)
-async def get_document_events(
-    document_id: str,
-    request: Request,
-    current_user: Annotated[UserResponse, Depends(get_current_user)],
-    repository: Annotated[DocumentRepository, Depends(get_document_repository)],
-    redis: Annotated[Redis | None, Depends(get_optional_redis)],
-    last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
-) -> AsyncIterable[ServerSentEvent]:
-    doc = await repository.find_document(document_id, owner_id=current_user.id)
-    if doc is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"error_code": "DOCUMENT_NOT_FOUND", "message": "Document not found."},
-        )
-    async for event in stream_document_events(
-        request=request,
-        document_id=document_id,
-        owner_id=current_user.id,
-        doc=doc,
-        repo=repository,
-        redis=redis,
-        last_event_id=last_event_id,
-    ):
-        yield event
 
 
 @router.get("/{document_id}/download-url", response_model=DownloadUrlResponse)

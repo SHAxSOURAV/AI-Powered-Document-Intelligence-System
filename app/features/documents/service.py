@@ -161,6 +161,7 @@ class DocumentService:
                 total_sheets=int(doc.get("total_sheets", 0)),
                 warnings=list(doc.get("warnings", [])),
                 error_code=doc.get("error_code"),
+                review_status=doc.get("review_status"),
                 created_at=doc["created_at"],
                 updated_at=doc["updated_at"],
             )

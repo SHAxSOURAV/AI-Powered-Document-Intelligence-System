@@ -3,7 +3,7 @@
 import logging
 from typing import Any
 
-from arq import cron, func
+from arq import func
 from arq.connections import RedisSettings
 
 from app.core.config import get_settings
@@ -96,7 +96,7 @@ async def shutdown(ctx: dict[str, Any]) -> None:
         await close_mongo_client(mongo_client)
 
 
-async def worker_heartbeat_job(ctx: dict[str, Any]) -> None:
+async def on_job_hook(ctx: dict[str, Any]) -> None:
     redis_client = ctx.get("redis_state")
     if redis_client is not None:
         await set_worker_heartbeat(redis_client)
@@ -141,6 +141,7 @@ async def process_pdf_batch_job(
         storage=ctx["storage"],
         redis=ctx["redis_state"],
         settings=ctx["settings"],
+        arq_pool=ctx.get("redis"),
         enable_ocr=enable_ocr,
         only_pages=only_pages,
     )
@@ -168,8 +169,19 @@ async def extract_document_job(
     redis_client = ctx.get("redis_state")
     effective_lock_key = lock_key or extract_lock_key(document_id)
     try:
+        doc = await repo.find_document(document_id)
+        owner_id = str(doc["owner_id"]) if doc is not None and doc.get("owner_id") else None
         if redis_client is not None:
-            await update_stage(redis_client, document_id, "extracting")
+            await update_stage(
+                redis_client,
+                document_id,
+                "extracting",
+                owner_id=owner_id,
+                extraction_status="processing",
+            )
+        await repo.update_document(
+            document_id, {"extraction_status": "processing", "extraction_error_code": None}
+        )
         service = ExtractionService(
             doc_repo=repo,
             ext_repo=ctx["ext_repo"],
@@ -179,10 +191,9 @@ async def extract_document_job(
             redis=redis_client,
         )
         result = await service.extract_document(document_id)
-        doc = await repo.find_document(document_id)
         if doc is not None and doc.get("file_kind") in ("pdf", "image"):
             if redis_client is not None:
-                await update_stage(redis_client, document_id, "validating")
+                await update_stage(redis_client, document_id, "validating", owner_id=owner_id)
             val_service = ValidationService(
                 doc_repo=repo,
                 val_repo=ctx["val_repo"],
@@ -193,7 +204,7 @@ async def extract_document_job(
             )
         if ctx.get("search_repo") is not None and ctx.get("embedder") is not None:
             if redis_client is not None:
-                await update_stage(redis_client, document_id, "indexing")
+                await update_stage(redis_client, document_id, "indexing", owner_id=owner_id)
             await index_document_search(
                 document_id=document_id,
                 doc_repo=repo,
@@ -208,7 +219,14 @@ async def extract_document_job(
         )
         await repo.close_latest_history_attempt(document_id, "completed", None)
         if redis_client is not None:
-            await update_stage(redis_client, document_id, "completed", status="completed")
+            await update_stage(
+                redis_client,
+                document_id,
+                "completed",
+                status="completed",
+                owner_id=owner_id,
+                extraction_status="completed",
+            )
         return result
     except Exception:
         job_try = int(ctx.get("job_try", 1))
@@ -231,7 +249,13 @@ async def extract_document_job(
                 document_id, "dead_letter", ErrorCode.PROCESSING_FAILED.value
             )
             if redis_client is not None:
-                await update_stage(redis_client, document_id, "dead_letter", status="failed")
+                await update_stage(
+                    redis_client,
+                    document_id,
+                    "dead_letter",
+                    status="failed",
+                    extraction_status="dead_letter",
+                )
         raise
     finally:
         if lock_token:
@@ -245,9 +269,11 @@ class WorkerSettings:
         func(extract_document_job, timeout=1800, keep_result=3600, max_tries=EXTRACT_MAX_TRIES),
         func(index_document_search_job, timeout=900, keep_result=3600, max_tries=3),
     ]
-    cron_jobs = [cron(worker_heartbeat_job, minute=set(range(60)), run_at_startup=True)]
     on_startup = startup
     on_shutdown = shutdown
+    on_job_start = on_job_hook
+    on_job_end = on_job_hook
+    health_check_interval = 60
     redis_settings = _load_redis_settings()
     job_serializer = json_serializer
     job_deserializer = json_deserializer

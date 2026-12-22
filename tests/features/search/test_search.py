@@ -19,6 +19,7 @@ from app.features.search.pipelines import (
     build_hybrid_pipeline,
     build_keyword_pipeline,
     build_semantic_pipeline,
+    filter_hybrid_rows_by_lexical_gate,
 )
 from app.features.search.repository import is_index_not_ready_error
 
@@ -176,6 +177,25 @@ def test_pipelines_boost_exact_invoice_and_filter_inside_rankfusion() -> None:
     vec_branch = hyb[0]["$rankFusion"]["input"]["pipelines"]["vector"]
     assert vec_branch[1] == {"$match": rng}
     assert hyb[1]["$project"]["embedding"] == 0
+
+    gated = filter_hybrid_rows_by_lexical_gate(
+        [
+            {
+                "_id": "a",
+                "scoreDetails": {"details": [{"inputPipelineName": "lexical", "value": 0.8}]},
+            },
+            {
+                "_id": "b",
+                "scoreDetails": {
+                    "details": [
+                        {"inputPipelineName": "lexical", "value": 0.0},
+                        {"inputPipelineName": "vector", "value": 0.79},
+                    ]
+                },
+            },
+        ]
+    )
+    assert [r["_id"] for r in gated] == ["a"]
 
     sem = build_semantic_pipeline(
         owner_id="u1",

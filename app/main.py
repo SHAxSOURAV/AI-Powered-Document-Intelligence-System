@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -18,6 +20,7 @@ from app.features.documents.router import router as documents_router
 from app.features.extraction.repository import ExtractionRepository
 from app.features.extraction.router import router as extraction_router
 from app.features.processing.progress import read_worker_heartbeat
+from app.features.search.embedder import FastEmbedProvider
 from app.features.search.repository import SearchRepository
 from app.features.search.router import router as search_router
 from app.features.validation.repository import ValidationRepository
@@ -39,13 +42,23 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     redis_client = create_redis_client(settings) if settings.redis_url else None
     arq_pool = await create_arq_pool(settings.redis_url) if settings.redis_url else None
 
+    embedder = FastEmbedProvider(
+        model_name=settings.embedding_model,
+        cache_dir=settings.fastembed_cache_path or None,
+    )
     app.state.mongo_client = client
     app.state.database = database
     app.state.redis = redis_client
     app.state.arq_pool = arq_pool
+    app.state.embedder = embedder
+    warmup_task = asyncio.create_task(embedder.embed_query("warmup"))
     try:
         yield
     finally:
+        if not warmup_task.done():
+            warmup_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await warmup_task
         if arq_pool is not None:
             await close_arq_pool(arq_pool)
         if redis_client is not None:

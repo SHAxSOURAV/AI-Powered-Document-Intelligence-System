@@ -63,6 +63,9 @@ class _MemRedis:
     async def hgetall(self, key: str) -> dict[str, str]:
         return {}
 
+    async def publish(self, channel: str, message: str) -> int:
+        return 1
+
     def pipeline(self, transaction: bool = True) -> Any:
         store = self.kv
 
@@ -81,6 +84,9 @@ class _MemRedis:
 
             def incr(self, k: str) -> None:
                 self._ops.append(("incrby", k, 1))
+
+            def hset(self, k: str, *args: Any, **kwargs: Any) -> None:
+                self._ops.append(("noop", k, 0))
 
             def expire(self, k: str, s: int) -> None:
                 self._ops.append(("expire", k, s))
@@ -132,6 +138,9 @@ class _DocRepo(DocumentRepository):
         if doc and owner_id and doc["owner_id"] != owner_id:
             return None
         return doc
+
+    async def list_documents(self, owner_id: str, limit: int = 50) -> list[dict[str, Any]]:
+        return [d for d in self.docs.values() if d.get("owner_id") == owner_id][:limit]
 
     async def update_document(self, document_id: str, updates: dict[str, Any]) -> None:
         self.docs[document_id].update(updates)
@@ -272,3 +281,4 @@ def test_worker_module_imports_without_env() -> None:
     import app.workers.worker as worker_mod
 
     assert worker_mod.WorkerSettings.max_jobs == 5
+    assert worker_mod.WorkerSettings.health_check_interval == 60

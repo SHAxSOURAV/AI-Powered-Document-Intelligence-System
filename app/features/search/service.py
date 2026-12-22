@@ -14,6 +14,7 @@ from app.features.search.cache import (
 )
 from app.features.search.embedder import Embedder
 from app.features.search.indexer import chunk_to_hit, extraction_to_hit
+from app.features.search.pipelines import filter_hybrid_rows_by_lexical_gate
 from app.features.search.repository import SearchRepository
 from app.features.search.schemas import (
     PaginatedSearchResponse,
@@ -107,6 +108,7 @@ class SearchService:
         clean_q = q.strip() if q else ""
         effective_mode: SearchMode = "filter" if not clean_q else mode
         cache_params: dict[str, Any] = {
+            "v": 2,
             "q": clean_q.lower(),
             "mode": effective_mode,
             "status": status,
@@ -191,6 +193,7 @@ class SearchService:
                     filters=filters,
                     range_match=range_match,
                 )
+                rows = filter_hybrid_rows_by_lexical_gate(rows)
             raw_hits = [chunk_to_hit(r, query=clean_q) for r in rows]
             hits = _dedupe_hits(raw_hits, limit) if dedupe_by_document else raw_hits[:limit]
             response = PaginatedSearchResponse(

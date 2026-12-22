@@ -21,6 +21,7 @@ from app.features.documents.storage import (
     stream_upload_to_temp,
 )
 from app.features.documents.validator import FileValidationError, validate_uploaded_file
+from app.features.processing.progress import publish_owner_event, register_progress_owner
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +100,20 @@ async def process_single_upload(
             }
         )
         doc_id = str(doc["_id"])
+        if redis is not None:
+            await register_progress_owner(redis, doc_id, owner_id)
+            await publish_owner_event(
+                redis,
+                owner_id,
+                {
+                    "document_id": doc_id,
+                    "status": "queued",
+                    "current_stage": "queued",
+                    "total_units": meta.unit_count if meta.file_kind in ("pdf", "image") else 0,
+                    "processed_units": 0,
+                    "failed_units": 0,
+                },
+            )
         await arq_pool.enqueue_job(
             "process_document_job", doc_id, _job_id=f"doc:{doc_id}:{job_id}"
         )
