@@ -111,6 +111,7 @@ async def process_single_upload(
                 status="queued",
                 duplicate_of_document_id=dup_id,
                 warnings=warnings,
+                status_url=f"/api/v1/documents/{doc_id}/status",
             ),
             None,
         )
@@ -124,7 +125,8 @@ async def process_single_upload(
                 message=exc.message,
             ),
         )
-    except Exception as exc:
+    except Exception:
+        logger.exception("Upload storage/enqueue failed for file=%s", filename)
         if storage_key is not None and doc_id is None:
             await safe_delete_r2(storage, storage_key)
         if doc_id is not None:
@@ -133,7 +135,7 @@ async def process_single_upload(
                 {
                     "status": "failed",
                     "error_code": ErrorCode.QUEUE_UNAVAILABLE.value,
-                    "error_message": str(exc)[:240],
+                    "error_message": "Failed to store or enqueue document.",
                 },
             )
         return (

@@ -30,6 +30,7 @@ dependencies = [
     "charset-normalizer>=3.4.0",
     "openai>=1.60.0",
     "anthropic>=2.24.0",
+    "rapidfuzz>=4.0.1",
 ]
 
 [dependency-groups]

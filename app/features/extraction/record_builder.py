@@ -14,6 +14,17 @@ from app.features.extraction.pricing import estimate_cost_usd
 from app.features.extraction.prompts import PROMPT_VERSION
 from app.features.extraction.protocol import ExtractionCallResult
 
+MAX_VISION_EDGE_PX = 1568
+
+
+def _encode_vision_jpeg(rgb: Image.Image) -> bytes:
+    """Resize to Anthropic-optimal max edge and encode as compact JPEG (<5 MB base64 limit)."""
+    if max(rgb.size) > MAX_VISION_EDGE_PX:
+        rgb.thumbnail((MAX_VISION_EDGE_PX, MAX_VISION_EDGE_PX), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    rgb.save(buf, format="JPEG", quality=85, optimize=True)
+    return buf.getvalue()
+
 
 def render_low_ocr_images(
     local_path: Path,
@@ -21,7 +32,7 @@ def render_low_ocr_images(
     page_numbers: list[int],
     dpi: int = 200,
 ) -> list[tuple[int, bytes]]:
-    """Render selected low-OCR pages or TIFF frames to PNG bytes for Vision extraction."""
+    """Render selected pages or TIFF frames to compact JPEG bytes for Vision extraction."""
     payloads: list[tuple[int, bytes]] = []
     if file_kind == "pdf":
         doc = pymupdf.open(str(local_path))  # type: ignore[no-untyped-call]
@@ -30,9 +41,11 @@ def render_low_ocr_images(
                 if 1 <= pnum <= len(doc):
                     pix: Any = doc[pnum - 1].get_pixmap(dpi=dpi, alpha=False)
                     try:
-                        payloads.append((pnum, bytes(pix.tobytes("png"))))
+                        raw_png = bytes(pix.tobytes("png"))
                     finally:
                         pix = None
+                    with Image.open(io.BytesIO(raw_png)) as im:
+                        payloads.append((pnum, _encode_vision_jpeg(im.convert("RGB"))))
         finally:
             doc.close()  # type: ignore[no-untyped-call]
     elif file_kind == "image":
@@ -42,9 +55,7 @@ def render_low_ocr_images(
                 if idx not in wanted:
                     continue
                 rgb = ImageOps.exif_transpose(frame.copy()).convert("RGB")
-                buf = io.BytesIO()
-                rgb.save(buf, format="PNG")
-                payloads.append((idx, buf.getvalue()))
+                payloads.append((idx, _encode_vision_jpeg(rgb)))
     return payloads
 
 

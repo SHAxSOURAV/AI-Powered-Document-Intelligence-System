@@ -174,15 +174,60 @@ class DocumentRepository:
             )
         await self._pages.bulk_write(ops, ordered=False)
 
+    async def append_processing_history(
+        self, document_id: str, entry: dict[str, Any]
+    ) -> None:
+        if not ObjectId.is_valid(document_id):
+            return
+        await self._docs.update_one(
+            {"_id": ObjectId(document_id)},
+            {
+                "$push": {"processing_history": {"$each": [entry], "$slice": -20}},
+                "$set": {"updated_at": datetime.now(tz=UTC)},
+            },
+        )
+
+    async def close_latest_history_attempt(
+        self,
+        document_id: str,
+        status_value: str,
+        error_code: str | None = None,
+    ) -> None:
+        if not ObjectId.is_valid(document_id):
+            return
+        doc = await self._docs.find_one(
+            {"_id": ObjectId(document_id)}, {"processing_history": 1}
+        )
+        history = list((doc or {}).get("processing_history") or [])
+        if not history:
+            return
+        idx = len(history) - 1
+        if history[idx].get("ended_at") is not None:
+            return
+        await self._docs.update_one(
+            {"_id": ObjectId(document_id)},
+            {
+                "$set": {
+                    f"processing_history.{idx}.ended_at": datetime.now(tz=UTC).isoformat(),
+                    f"processing_history.{idx}.status": status_value,
+                    f"processing_history.{idx}.error_code": error_code,
+                }
+            },
+        )
+
     async def reset_pages_for_reprocess(
-        self, document_id: str, page_numbers: list[int] | None = None
+        self,
+        document_id: str,
+        page_numbers: list[int] | None = None,
+        *,
+        force_all: bool = False,
     ) -> None:
         if not ObjectId.is_valid(document_id):
             return
         query: dict[str, Any] = {"document_id": ObjectId(document_id)}
         if page_numbers:
             query["page_number"] = {"$in": page_numbers}
-        else:
+        elif not force_all:
             query["status"] = {"$in": ["failed", "pending"]}
         await self._pages.update_many(
             query,

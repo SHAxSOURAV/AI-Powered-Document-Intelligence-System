@@ -50,8 +50,10 @@ def test_normalizer_decimal_dates_currency_no_float() -> None:
     assert parse_decimal_money("(45.20)") == Decimal("-45.20")
     assert normalize_currency("$") == "USD"
     assert normalize_currency("৳") == "BDT"
+    assert normalize_currency("Taka") == "BDT"
     assert normalize_currency("EUR") == "EUR"
     assert normalize_date("2026-03-04") == ("2026-03-04", False)
+    assert normalize_date("20-Nov-2024 04:53:33 PM") == ("2024-11-20", False)
     assert normalize_date("18/03/2026") == ("2026-03-18", False)
     assert normalize_date("03/04/2026") == ("2026-04-03", True)
 

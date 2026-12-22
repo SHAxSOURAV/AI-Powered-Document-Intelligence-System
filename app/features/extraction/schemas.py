@@ -59,6 +59,9 @@ class InvoiceExtractionOutput(StrictSchema):
         default=None, description="Exact printed subtotal, never calculated"
     )
     tax: str | None = Field(default=None, description="Exact printed tax or VAT amount")
+    discount: str | None = Field(
+        default=None, description="Exact printed discount amount, null if absent"
+    )
     total: str | None = Field(default=None, description="Exact printed final grand total")
     line_items: list[LineItemExtraction] = Field(default_factory=list)
 
@@ -71,6 +74,7 @@ class SpreadsheetColumnMapping(StrictSchema):
     currency: str | None = None
     subtotal: str | None = None
     tax: str | None = None
+    discount: str | None = None
     total: str | None = None
     description: str | None = None
     quantity: str | None = None

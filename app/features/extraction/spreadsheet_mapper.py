@@ -23,6 +23,7 @@ _SYNONYMS: dict[str, tuple[str, ...]] = {
     "currency": ("currency", "curr", "ccy"),
     "subtotal": ("subtotal", "sub_total", "net", "net_amount", "amount_before_tax"),
     "tax": ("tax", "vat", "gst", "tax_amount", "vat_amount"),
+    "discount": ("discount", "disc", "discount_amount"),
     "total": ("total", "grand_total", "total_amount", "amount_due", "gross_total"),
     "description": ("description", "item", "item_name", "product", "service", "details"),
     "quantity": ("qty", "quantity", "units", "count"),
@@ -99,6 +100,7 @@ def row_to_effective_data(
     raw_curr = pick("currency")
     raw_sub = pick("subtotal")
     raw_tax = pick("tax")
+    raw_discount = pick("discount")
     raw_total = pick("total")
 
     iso_date, _ = normalize_date(raw_date)
@@ -116,6 +118,7 @@ def row_to_effective_data(
         "currency": raw_curr,
         "subtotal": raw_sub,
         "tax": raw_tax,
+        "discount": raw_discount,
         "total": raw_total,
     }
     effective_dict: dict[str, Any] = {
@@ -133,6 +136,8 @@ def row_to_effective_data(
         "subtotal": to_decimal128(parse_decimal_money(raw_sub)),
         "tax_raw": raw_tax,
         "tax": to_decimal128(parse_decimal_money(raw_tax)),
+        "discount_raw": raw_discount,
+        "discount": to_decimal128(parse_decimal_money(raw_discount)),
         "total_raw": raw_total,
         "total": to_decimal128(total_dec),
         "business_key": biz_key,

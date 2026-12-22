@@ -24,6 +24,16 @@ from app.features.extraction.spreadsheet_mapper import (
 )
 
 
+def _needs_vision_image(page: dict[str, Any], threshold: float) -> bool:
+    if page.get("source_type") == "image":
+        return True
+    qm = page.get("quality_metrics") or {}
+    if bool(qm.get("is_low_quality")):
+        return True
+    score = page.get("ocr_confidence")
+    return score is not None and float(score) < threshold
+
+
 class ExtractionService:
     def __init__(
         self,
@@ -59,10 +69,15 @@ class ExtractionService:
             for pnum, score in page_ocr.items()
             if score is not None and float(score) < self._settings.ocr_confidence_threshold
         ]
+        vision_pages = [
+            int(p["page_number"])
+            for p in unit.pages
+            if _needs_vision_image(p, self._settings.ocr_confidence_threshold)
+        ]
         image_payloads: list[tuple[int, bytes]] | None = None
-        if low_ocr_pages and local_path is not None and local_path.exists():
+        if vision_pages and local_path is not None and local_path.exists():
             image_payloads = await asyncio.to_thread(
-                render_low_ocr_images, local_path, file_kind, low_ocr_pages
+                render_low_ocr_images, local_path, file_kind, vision_pages
             )
             text_pages = [
                 (p, "" if p in low_ocr_pages else page_texts[p]) for p in sorted(page_texts)
@@ -228,8 +243,7 @@ class ExtractionService:
             return "no_pages"
 
         needs_file = any(
-            p.get("ocr_confidence") is not None
-            and float(p["ocr_confidence"]) < self._settings.ocr_confidence_threshold
+            _needs_vision_image(p, self._settings.ocr_confidence_threshold)
             for p in completed_pages
         )
         local_path: Path | None = None

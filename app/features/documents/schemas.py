@@ -1,12 +1,13 @@
 """Pydantic v2 DTOs for document upload, status, paginated pages, and reprocessing."""
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
 EXAMPLE_DOC_ID = "6767a1b2c3d4e5f60718293a"
 EXAMPLE_JOB_ID = "6767a1b2c3d4e5f60718293b"
+ReprocessScope = Literal["failed_pages_only", "extraction_only", "full"]
 
 
 class AcceptedDocumentDTO(BaseModel):
@@ -16,6 +17,9 @@ class AcceptedDocumentDTO(BaseModel):
     status: str = Field(..., examples=["queued"])
     duplicate_of_document_id: str | None = Field(default=None, examples=[None])
     warnings: list[str] = Field(default_factory=list, examples=[[]])
+    status_url: str | None = Field(
+        default=None, examples=[f"/api/v1/documents/{EXAMPLE_DOC_ID}/status"]
+    )
 
 
 class RejectedDocumentDTO(BaseModel):
@@ -46,14 +50,17 @@ class DocumentStatusResponse(BaseModel):
     failed_pages: int = Field(default=0, examples=[0])
     total_sheets: int = Field(default=0, examples=[0])
     duplicate_of_document_id: str | None = None
+    current_stage: str | None = None
     error_code: str | None = None
     error_message: str | None = None
     live_progress: dict[str, Any] = Field(default_factory=dict)
+    processing_history: list[dict[str, Any]] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
 
 
 class ReprocessRequest(BaseModel):
+    scope: ReprocessScope = Field(default="failed_pages_only", examples=["failed_pages_only"])
     page_numbers: list[int] | None = Field(default=None, examples=[[14, 15]])
     enable_ocr: bool = Field(default=True, examples=[True])
 
@@ -61,8 +68,10 @@ class ReprocessRequest(BaseModel):
 class ReprocessResponse(BaseModel):
     document_id: str = Field(..., examples=[EXAMPLE_DOC_ID])
     status: str = Field(..., examples=["queued"])
+    scope: ReprocessScope = Field(default="failed_pages_only", examples=["failed_pages_only"])
     queued_pages: list[int] | None = Field(default=None, examples=[[14, 15]])
     job_id: str | None = Field(default=None, examples=[EXAMPLE_JOB_ID])
+    attempt_no: int | None = Field(default=None, examples=[1])
 
 
 class DownloadUrlResponse(BaseModel):

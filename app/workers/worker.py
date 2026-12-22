@@ -1,20 +1,42 @@
-"""ARQ background worker entrypoint (JSON serializer, Task 1 fan-out, Task 2 extraction)."""
+"""ARQ background worker entrypoint (JSON serializer, heartbeat, Task 1-3 jobs)."""
 
+import logging
 from typing import Any
 
-from arq import func
+from arq import cron, func
+from arq.connections import RedisSettings
 
 from app.core.config import get_settings
 from app.core.database import close_mongo_client, create_mongo_client, ping_database
+from app.core.error_codes import ErrorCode
 from app.core.queue import get_arq_settings, json_deserializer, json_serializer
 from app.core.redis import close_redis_client, create_redis_client
 from app.core.storage import R2ObjectStorage
+from app.features.documents.locks import extract_lock_key, release_lock, reprocess_lock_key
 from app.features.documents.repository import DocumentRepository
 from app.features.extraction.anthropic_provider import AnthropicExtractor
 from app.features.extraction.repository import ExtractionRepository
 from app.features.extraction.service import ExtractionService
 from app.features.processing.orchestrator import process_document_pipeline
 from app.features.processing.pdf_fanout import process_pdf_batch_pipeline
+from app.features.processing.progress import (
+    clear_worker_heartbeat,
+    set_worker_heartbeat,
+    update_stage,
+)
+from app.features.validation.repository import ValidationRepository
+from app.features.validation.service import ValidationService
+
+logger = logging.getLogger(__name__)
+EXTRACT_MAX_TRIES = 2
+
+
+def _load_redis_settings() -> RedisSettings | None:
+    try:
+        redis_url = get_settings().redis_url
+    except Exception:
+        return None
+    return get_arq_settings(redis_url) if redis_url else None
 
 
 async def startup(ctx: dict[str, Any]) -> None:
@@ -24,8 +46,10 @@ async def startup(ctx: dict[str, Any]) -> None:
     await ping_database(database)
     repo = DocumentRepository(database)
     ext_repo = ExtractionRepository(database)
+    val_repo = ValidationRepository(database)
     await repo.ensure_indexes()
     await ext_repo.ensure_indexes()
+    await val_repo.ensure_indexes()
 
     redis_client = create_redis_client(settings)
     storage = R2ObjectStorage(
@@ -40,16 +64,20 @@ async def startup(ctx: dict[str, Any]) -> None:
     ctx["mongo_client"] = mongo_client
     ctx["repo"] = repo
     ctx["ext_repo"] = ext_repo
+    ctx["val_repo"] = val_repo
     ctx["redis_state"] = redis_client
     ctx["storage"] = storage
     ctx["extractor"] = extractor
+    await set_worker_heartbeat(redis_client)
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
+    redis_client = ctx.get("redis_state")
+    if redis_client is not None:
+        await clear_worker_heartbeat(redis_client)
     extractor = ctx.get("extractor")
     if extractor is not None:
         await extractor.close()
-    redis_client = ctx.get("redis_state")
     if redis_client is not None:
         await close_redis_client(redis_client)
     mongo_client = ctx.get("mongo_client")
@@ -57,22 +85,33 @@ async def shutdown(ctx: dict[str, Any]) -> None:
         await close_mongo_client(mongo_client)
 
 
+async def worker_heartbeat_job(ctx: dict[str, Any]) -> None:
+    redis_client = ctx.get("redis_state")
+    if redis_client is not None:
+        await set_worker_heartbeat(redis_client)
+
+
 async def process_document_job(
     ctx: dict[str, Any],
     document_id: str,
     enable_ocr: bool = True,
     only_pages: list[int] | None = None,
+    lock_token: str | None = None,
 ) -> str:
-    return await process_document_pipeline(
-        document_id=document_id,
-        repo=ctx["repo"],
-        storage=ctx["storage"],
-        redis=ctx["redis_state"],
-        settings=ctx["settings"],
-        arq_pool=ctx.get("redis"),
-        enable_ocr=enable_ocr,
-        only_pages=only_pages,
-    )
+    try:
+        return await process_document_pipeline(
+            document_id=document_id,
+            repo=ctx["repo"],
+            storage=ctx["storage"],
+            redis=ctx["redis_state"],
+            settings=ctx["settings"],
+            arq_pool=ctx.get("redis"),
+            enable_ocr=enable_ocr,
+            only_pages=only_pages,
+        )
+    finally:
+        if lock_token:
+            await release_lock(ctx.get("redis_state"), reprocess_lock_key(document_id), lock_token)
 
 
 async def process_pdf_batch_job(
@@ -96,29 +135,84 @@ async def process_pdf_batch_job(
     )
 
 
-async def extract_document_job(ctx: dict[str, Any], document_id: str) -> str:
-    service = ExtractionService(
-        doc_repo=ctx["repo"],
-        ext_repo=ctx["ext_repo"],
-        extractor=ctx["extractor"],
-        settings=ctx["settings"],
-        storage=ctx["storage"],
-        redis=ctx["redis_state"],
-    )
-    return await service.extract_document(document_id)
+async def extract_document_job(
+    ctx: dict[str, Any],
+    document_id: str,
+    lock_token: str | None = None,
+    lock_key: str | None = None,
+) -> str:
+    repo: DocumentRepository = ctx["repo"]
+    redis_client = ctx.get("redis_state")
+    effective_lock_key = lock_key or extract_lock_key(document_id)
+    try:
+        if redis_client is not None:
+            await update_stage(redis_client, document_id, "extracting")
+        service = ExtractionService(
+            doc_repo=repo,
+            ext_repo=ctx["ext_repo"],
+            extractor=ctx["extractor"],
+            settings=ctx["settings"],
+            storage=ctx["storage"],
+            redis=redis_client,
+        )
+        result = await service.extract_document(document_id)
+        doc = await repo.find_document(document_id)
+        if doc is not None and doc.get("file_kind") in ("pdf", "image"):
+            if redis_client is not None:
+                await update_stage(redis_client, document_id, "validating")
+            val_service = ValidationService(
+                doc_repo=repo,
+                val_repo=ctx["val_repo"],
+                settings=ctx["settings"],
+            )
+            await val_service.validate_document(
+                owner_id=str(doc["owner_id"]), document_id=document_id
+            )
+        await repo.update_document(
+            document_id, {"extraction_status": "completed", "extraction_error_code": None}
+        )
+        await repo.close_latest_history_attempt(document_id, "completed", None)
+        if redis_client is not None:
+            await update_stage(redis_client, document_id, "completed", status="completed")
+        return result
+    except Exception:
+        job_try = int(ctx.get("job_try", 1))
+        logger.exception(
+            "extract_document_job failed document_id=%s try=%d/%d",
+            document_id,
+            job_try,
+            EXTRACT_MAX_TRIES,
+        )
+        if job_try >= EXTRACT_MAX_TRIES:
+            await repo.update_document(
+                document_id,
+                {
+                    "extraction_status": "dead_letter",
+                    "extraction_error_code": ErrorCode.PROCESSING_FAILED.value,
+                    "error_message": "Extraction failed after maximum retry attempts.",
+                },
+            )
+            await repo.close_latest_history_attempt(
+                document_id, "dead_letter", ErrorCode.PROCESSING_FAILED.value
+            )
+            if redis_client is not None:
+                await update_stage(redis_client, document_id, "dead_letter", status="failed")
+        raise
+    finally:
+        if lock_token:
+            await release_lock(redis_client, effective_lock_key, lock_token)
 
 
 class WorkerSettings:
     functions = [
         func(process_document_job, timeout=1800, keep_result=3600, max_tries=3),
         func(process_pdf_batch_job, timeout=600, keep_result=3600, max_tries=3),
-        func(extract_document_job, timeout=1800, keep_result=3600, max_tries=2),
+        func(extract_document_job, timeout=1800, keep_result=3600, max_tries=EXTRACT_MAX_TRIES),
     ]
+    cron_jobs = [cron(worker_heartbeat_job, minute=set(range(60)), run_at_startup=True)]
     on_startup = startup
     on_shutdown = shutdown
-    redis_settings = (
-        get_arq_settings(get_settings().redis_url) if get_settings().redis_url else None
-    )
+    redis_settings = _load_redis_settings()
     job_serializer = json_serializer
     job_deserializer = json_deserializer
     max_jobs = 5

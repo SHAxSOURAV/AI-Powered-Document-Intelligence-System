@@ -171,6 +171,11 @@ class _FanoutRepo(DocumentRepository):
         self.job_refreshes += 1
         return str(self.doc["status"])
 
+    async def close_latest_history_attempt(
+        self, document_id: str, status_value: str, error_code: str | None = None
+    ) -> None:
+        return None
+
     async def find_sheet(self, document_id: str, sheet_index: int) -> dict[str, Any] | None:
         if sheet_index != 0:
             return None

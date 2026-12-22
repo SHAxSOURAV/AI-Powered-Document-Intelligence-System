@@ -13,7 +13,7 @@ from app.core.queue import get_arq_pool
 from app.core.redis import get_optional_redis
 from app.features.auth.dependencies import get_current_user
 from app.features.auth.schemas import UserResponse
-from app.features.documents.locks import acquire_lock, release_lock
+from app.features.documents.locks import acquire_lock, extract_lock_key, release_lock
 from app.features.documents.repository import DocumentRepository
 from app.features.extraction.repository import ExtractionRepository
 from app.features.extraction.schemas import (
@@ -35,10 +35,6 @@ def get_doc_repository(
     database: Annotated[MongoDatabaseType, Depends(get_database)],
 ) -> DocumentRepository:
     return DocumentRepository(database)
-
-
-def _extract_lock_key(document_id: str) -> str:
-    return f"docintel:extraction:lock:{document_id}"
 
 
 @router.post(
@@ -79,7 +75,7 @@ async def trigger_extraction(
                 "message": "Document not found.",
             },
         )
-    lock_key = _extract_lock_key(document_id)
+    lock_key = extract_lock_key(document_id)
     token = await acquire_lock(redis, lock_key, ttl_seconds=60)
     if token is None:
         raise HTTPException(
@@ -93,6 +89,8 @@ async def trigger_extraction(
         job = await arq_pool.enqueue_job(
             "extract_document_job",
             document_id,
+            lock_token=token,
+            lock_key=lock_key,
             _job_id=f"extract:{document_id}",
         )
     except Exception:

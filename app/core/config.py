@@ -74,6 +74,10 @@ class Settings(BaseSettings):
     extraction_max_tokens: int = 8192
     extraction_timeout_seconds: float = 60.0
     extraction_concurrency: int = 10
+    math_rounding_tolerance: str = "0.02"
+    future_date_grace_days: int = 1
+    high_value_review_threshold: str = "0"
+    duplicate_date_window_days: int = 14
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
     vision_timeout_seconds: float = 30.0

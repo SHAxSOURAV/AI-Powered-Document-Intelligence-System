@@ -58,13 +58,17 @@ async def finalize_pdf_status(
         document_id,
         {
             "status": final_status,
+            "current_stage": final_status,
             "processed_pages": completed,
             "failed_pages": failed,
             "error_code": error_code,
         },
     )
+    await repo.close_latest_history_attempt(document_id, final_status, error_code)
     if redis is not None:
-        await increment_progress(redis, document_id, status=final_status)
+        await increment_progress(
+            redis, document_id, status=final_status, current_stage=final_status
+        )
     await repo.refresh_job_status(job_id)
     return final_status
 

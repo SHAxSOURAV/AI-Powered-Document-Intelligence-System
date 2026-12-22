@@ -1,4 +1,4 @@
-"""Orchestrates upload limits, rate limiting, status reads, presigned URLs, and reprocessing."""
+"""Orchestrates upload limits, idempotency, rate limiting, status, URLs, and reprocessing."""
 
 import asyncio
 from typing import Any
@@ -11,12 +11,12 @@ from app.core.config import Settings
 from app.core.error_codes import ErrorCode
 from app.core.storage import ObjectStorage
 from app.features.documents.locks import (
-    acquire_lock,
     check_upload_rate_limit,
-    release_lock,
-    reprocess_lock_key,
+    get_idempotent_response,
+    save_idempotent_response,
 )
 from app.features.documents.repository import DocumentRepository
+from app.features.documents.reprocess import execute_reprocess
 from app.features.documents.schemas import (
     AcceptedDocumentDTO,
     DocumentListItemDTO,
@@ -55,7 +55,18 @@ class DocumentService:
         self._redis = redis
         self._settings = settings
 
-    async def upload_batch(self, files: list[UploadFile], owner_id: str) -> UploadBatchResponse:
+    async def upload_batch(
+        self,
+        files: list[UploadFile],
+        owner_id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> UploadBatchResponse:
+        clean_idem = idempotency_key.strip()[:128] if idempotency_key else None
+        if clean_idem:
+            cached = await get_idempotent_response(self._redis, owner_id, clean_idem)
+            if cached is not None:
+                return UploadBatchResponse(**cached)
         if not files:
             raise DocumentServiceError(
                 status.HTTP_400_BAD_REQUEST, ErrorCode.EMPTY_FILE, "No files provided."
@@ -115,12 +126,10 @@ class DocumentService:
             await self._repo.update_job_status(job["_id"], "rejected", total_documents=0)
             batch_status = "rejected"
         else:
-            await self._repo.update_job_status(
-                job["_id"], "queued", total_documents=len(accepted)
-            )
+            await self._repo.update_job_status(job["_id"], "queued", total_documents=len(accepted))
             batch_status = "queued"
 
-        return UploadBatchResponse(
+        response = UploadBatchResponse(
             job_id=job_id,
             status=batch_status,
             accepted_count=len(accepted),
@@ -128,6 +137,11 @@ class DocumentService:
             documents=accepted,
             rejected=rejected,
         )
+        if clean_idem:
+            await save_idempotent_response(
+                self._redis, owner_id, clean_idem, response.model_dump(mode="json")
+            )
+        return response
 
     async def list_for_owner(self, owner_id: str, limit: int = 50) -> DocumentListResponse:
         docs = await self._repo.list_documents(owner_id=owner_id, limit=limit)
@@ -174,9 +188,11 @@ class DocumentService:
             failed_pages=doc.get("failed_pages", 0),
             total_sheets=doc.get("total_sheets", 0),
             duplicate_of_document_id=doc.get("duplicate_of_document_id"),
+            current_stage=live.get("current_stage") or doc.get("current_stage"),
             error_code=doc.get("error_code"),
             error_message=doc.get("error_message"),
             live_progress=live,
+            processing_history=list(doc.get("processing_history") or []),
             created_at=doc["created_at"],
             updated_at=doc["updated_at"],
         )
@@ -200,48 +216,23 @@ class DocumentService:
         return DownloadUrlResponse(document_id=document_id, url=url, expires_in=ttl)
 
     async def reprocess(
-        self, document_id: str, owner_id: str, payload: ReprocessRequest
+        self,
+        document_id: str,
+        owner_id: str,
+        payload: ReprocessRequest,
+        *,
+        triggered_by: str | None = None,
     ) -> ReprocessResponse:
-        if self._arq_pool is None:
-            raise DocumentServiceError(
-                status.HTTP_503_SERVICE_UNAVAILABLE,
-                ErrorCode.QUEUE_UNAVAILABLE,
-                "Background queue is unavailable.",
-            )
-        doc = await self._repo.find_document(document_id, owner_id=owner_id)
-        if doc is None:
-            raise DocumentServiceError(
-                status.HTTP_404_NOT_FOUND, ErrorCode.DOCUMENT_NOT_FOUND, "Document not found."
-            )
-        lock_key = reprocess_lock_key(document_id)
-        token = await acquire_lock(self._redis, lock_key, ttl_seconds=60)
-        if token is None:
-            raise DocumentServiceError(
-                status.HTTP_409_CONFLICT,
-                ErrorCode.REPROCESS_IN_PROGRESS,
-                "Reprocess request is already queued for this document.",
-            )
-        try:
-            await self._repo.reset_pages_for_reprocess(document_id, payload.page_numbers)
-            await self._repo.update_document(
-                document_id, {"status": "queued", "error_code": None}
-            )
-            page_tag = (
-                ",".join(str(p) for p in payload.page_numbers) if payload.page_numbers else "all"
-            )
-            job = await self._arq_pool.enqueue_job(
-                "process_document_job",
-                document_id,
-                enable_ocr=payload.enable_ocr,
-                only_pages=payload.page_numbers,
-                _job_id=f"reprocess:{document_id}:{page_tag}",
-            )
-        except Exception:
-            await release_lock(self._redis, lock_key, token)
-            raise
-        return ReprocessResponse(
+        result, err = await execute_reprocess(
             document_id=document_id,
-            status="queued",
-            queued_pages=payload.page_numbers,
-            job_id=job.job_id if job is not None else None,
+            owner_id=owner_id,
+            payload=payload,
+            triggered_by=triggered_by,
+            repo=self._repo,
+            arq_pool=self._arq_pool,
+            redis=self._redis,
         )
+        if err is not None:
+            raise DocumentServiceError(*err)
+        assert result is not None
+        return result

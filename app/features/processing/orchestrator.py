@@ -1,8 +1,10 @@
 """Task 1 pipeline orchestrator routing PDF chunks, images/TIFFs, and spreadsheets."""
 
 import asyncio
+import logging
 import tempfile
 from pathlib import Path
+from uuid import uuid4
 
 import pymupdf
 from arq.connections import ArqRedis
@@ -20,9 +22,11 @@ from app.features.processing.pdf_fanout import (
     dispatch_pdf_batches,
     finalize_pdf_status,
 )
-from app.features.processing.progress import increment_progress, init_progress
+from app.features.processing.progress import increment_progress, init_progress, update_stage
 from app.features.processing.spreadsheets.csv_parser import parse_csv_file
 from app.features.processing.spreadsheets.excel_parser import parse_excel_workbook
+
+logger = logging.getLogger(__name__)
 
 
 def _count_pdf_pages(pdf_path: Path) -> int:
@@ -52,9 +56,13 @@ async def process_document_pipeline(
     ext = Path(str(doc["original_filename"])).suffix.lower() or f".{file_kind}"
     temp_dir = Path(tempfile.gettempdir()) / "docintel_worker"
     temp_dir.mkdir(parents=True, exist_ok=True)
-    local_path = temp_dir / f"{document_id}{ext}"
+    local_path = temp_dir / f"{document_id}_{uuid4().hex[:6]}{ext}"
 
-    await repo.update_document(document_id, {"status": "processing", "error_code": None})
+    await repo.update_document(
+        document_id, {"status": "processing", "current_stage": "parsing", "error_code": None}
+    )
+    if redis is not None:
+        await update_stage(redis, document_id, "parsing")
     try:
         await asyncio.to_thread(storage.download_file, str(doc["storage_key"]), local_path)
         completed_pages = await repo.get_completed_page_numbers(document_id)
@@ -139,7 +147,13 @@ async def process_document_pipeline(
                     processed_delta=ok_count,
                     failed_delta=err_count,
                     status=final_status,
+                    current_stage="completed" if final_status == "completed" else final_status,
                 )
+            await repo.close_latest_history_attempt(
+                document_id,
+                final_status,
+                None if final_status == "completed" else ErrorCode.OCR_FAILED.value,
+            )
             await repo.refresh_job_status(doc["job_id"])
             return final_status
 
@@ -176,21 +190,37 @@ async def process_document_pipeline(
         )
         if redis is not None:
             await increment_progress(
-                redis, document_id, processed_delta=len(sheets), status=final_status
+                redis,
+                document_id,
+                processed_delta=len(sheets),
+                status=final_status,
+                current_stage="completed" if final_status == "completed" else final_status,
             )
+        await repo.close_latest_history_attempt(
+            document_id,
+            final_status,
+            None if has_data else ErrorCode.EMPTY_DOCUMENT.value,
+        )
         await repo.refresh_job_status(doc["job_id"])
         return final_status
-    except Exception as exc:
+    except Exception:
+        logger.exception("Processing pipeline failed for document_id=%s", document_id)
         await repo.update_document(
             document_id,
             {
                 "status": "failed",
+                "current_stage": "failed",
                 "error_code": ErrorCode.CORRUPTED_CONTAINER.value,
-                "error_message": str(exc)[:300],
+                "error_message": "Document processing failed due to a container or parser error.",
             },
         )
+        await repo.close_latest_history_attempt(
+            document_id, "failed", ErrorCode.CORRUPTED_CONTAINER.value
+        )
         if redis is not None:
-            await increment_progress(redis, document_id, failed_delta=1, status="failed")
+            await increment_progress(
+                redis, document_id, failed_delta=1, status="failed", current_stage="failed"
+            )
         await repo.refresh_job_status(doc["job_id"])
         return "failed"
     finally:

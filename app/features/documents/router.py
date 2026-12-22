@@ -1,9 +1,22 @@
-"""HTTP routes for multi-file upload, status, paginated pages, downloads, and reprocess."""
+"""HTTP routes for upload, status, SSE events, pages, downloads, and reprocess."""
 
+from collections.abc import AsyncIterable
 from typing import Annotated
 
 from arq.connections import ArqRedis
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
+from fastapi.sse import EventSourceResponse, ServerSentEvent
 from redis.asyncio import Redis
 
 from app.core.config import Settings, get_settings
@@ -13,6 +26,7 @@ from app.core.redis import get_optional_redis
 from app.core.storage import ObjectStorage, R2ObjectStorage
 from app.features.auth.dependencies import get_current_user
 from app.features.auth.schemas import UserResponse
+from app.features.documents.events import TERMINAL_STATUSES, stream_document_events
 from app.features.documents.repository import DocumentRepository
 from app.features.documents.schemas import (
     DocumentListResponse,
@@ -88,9 +102,12 @@ async def upload_documents(
     files: Annotated[list[UploadFile], File(...)],
     current_user: Annotated[UserResponse, Depends(get_current_user)],
     service: Annotated[DocumentService, Depends(get_document_service)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> UploadBatchResponse:
     try:
-        return await service.upload_batch(files=files, owner_id=current_user.id)
+        return await service.upload_batch(
+            files=files, owner_id=current_user.id, idempotency_key=idempotency_key
+        )
     except DocumentServiceError as exc:
         raise _to_http(exc) from exc
 
@@ -98,13 +115,44 @@ async def upload_documents(
 @router.get("/{document_id}/status", response_model=DocumentStatusResponse)
 async def get_document_status(
     document_id: str,
+    response: Response,
     current_user: Annotated[UserResponse, Depends(get_current_user)],
     service: Annotated[DocumentService, Depends(get_document_service)],
 ) -> DocumentStatusResponse:
     try:
-        return await service.get_status(document_id=document_id, owner_id=current_user.id)
+        result = await service.get_status(document_id=document_id, owner_id=current_user.id)
     except DocumentServiceError as exc:
         raise _to_http(exc) from exc
+    if result.status not in TERMINAL_STATUSES:
+        response.headers["Retry-After"] = "2"
+    return result
+
+
+@router.get("/{document_id}/events", response_class=EventSourceResponse)
+async def get_document_events(
+    document_id: str,
+    request: Request,
+    current_user: Annotated[UserResponse, Depends(get_current_user)],
+    repository: Annotated[DocumentRepository, Depends(get_document_repository)],
+    redis: Annotated[Redis | None, Depends(get_optional_redis)],
+    last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
+) -> AsyncIterable[ServerSentEvent]:
+    doc = await repository.find_document(document_id, owner_id=current_user.id)
+    if doc is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error_code": "DOCUMENT_NOT_FOUND", "message": "Document not found."},
+        )
+    async for event in stream_document_events(
+        request=request,
+        document_id=document_id,
+        owner_id=current_user.id,
+        doc=doc,
+        repo=repository,
+        redis=redis,
+        last_event_id=last_event_id,
+    ):
+        yield event
 
 
 @router.get("/{document_id}/download-url", response_model=DownloadUrlResponse)
@@ -200,7 +248,10 @@ async def reprocess_document(
 ) -> ReprocessResponse:
     try:
         return await service.reprocess(
-            document_id=document_id, owner_id=current_user.id, payload=payload
+            document_id=document_id,
+            owner_id=current_user.id,
+            payload=payload,
+            triggered_by=str(current_user.email),
         )
     except DocumentServiceError as exc:
         raise _to_http(exc) from exc

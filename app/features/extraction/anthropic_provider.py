@@ -149,15 +149,16 @@ class AnthropicExtractor:
 
         content: list[dict[str, Any]] = []
         if image_payloads:
-            for page_num, png_bytes in image_payloads:
+            for page_num, img_bytes in image_payloads:
+                media_type = "image/png" if img_bytes.startswith(b"\x89PNG") else "image/jpeg"
                 content.append({"type": "text", "text": f"[PAGE {page_num} IMAGE]"})
                 content.append(
                     {
                         "type": "image",
                         "source": {
                             "type": "base64",
-                            "media_type": "image/png",
-                            "data": base64.b64encode(png_bytes).decode("utf-8"),
+                            "media_type": media_type,
+                            "data": base64.b64encode(img_bytes).decode("utf-8"),
                         },
                     }
                 )
