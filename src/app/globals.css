@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+@theme {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-canvas: oklch(0.97 0.006 245);
+  --color-canvas-glow: #e2ecf7;
+  --color-surface: oklch(1 0 0);
+  --color-ink: oklch(0.21 0.03 264);
+  --color-ink-muted: oklch(0.45 0.04 257);
+  --color-border-solid: oklch(0.92 0.01 255);
+  --color-border-strong: oklch(0.87 0.02 252);
+  --color-accent: oklch(0.51 0.21 262);
+  --color-accent-hover: oklch(0.44 0.2 262);
+  --color-accent-teal: oklch(0.51 0.1 185);
+  --color-success: oklch(0.7 0.17 162);
+  --color-success-ink: #065f46;
+  --color-warning: oklch(0.77 0.16 70);
+  --color-warning-ink: #92400e;
+  --color-danger: oklch(0.64 0.21 25);
+  --color-danger-ink: #991b1b;
+  --blur-glass-sm: 12px;
+  --blur-glass-md: 18px;
+  --blur-glass-xl: 24px;
+}
+
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+}
+
+.docintel-canvas {
+  background-color: var(--color-canvas);
+  background-image: radial-gradient(
+    ellipse 70% 45% at 15% 0%,
+    rgb(226 236 247 / 0.55),
+    transparent 70%
+  );
+}
+
+.glass-chrome {
+  background: rgb(255 255 255 / 0.72);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgb(15 23 42 / 0.08);
+}
+
+.data-surface {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-solid);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-chrome {
+    background: var(--color-surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-color: var(--color-border-strong);
+  }
+}
