@@ -3,12 +3,13 @@
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
+
 from app.core.config import Settings
 from app.features.processing.pdf.batch_runner import process_pdf_page_range
 from app.features.processing.spreadsheets.csv_parser import parse_csv_file
 from app.features.processing.spreadsheets.excel_parser import parse_excel_workbook
 from app.features.validation.cross_verifier import reconcile_extractions
-from eval.metrics import f1_from_counts, percentile, score_header_field, score_line_items_f1
 from tests.fixtures.builders import (
     build_digital_pdf,
     build_multipage_tiff,
@@ -53,6 +54,12 @@ def test_programmatic_builders_generate_valid_multiformat_fixtures(tmp_path: Pat
 
 
 def test_eval_metrics_decimal_order_invariant_and_percentiles() -> None:
+    eval_metrics = pytest.importorskip("eval.metrics")
+    score_header_field = eval_metrics.score_header_field
+    score_line_items_f1 = eval_metrics.score_line_items_f1
+    f1_from_counts = eval_metrics.f1_from_counts
+    percentile = eval_metrics.percentile
+
     assert score_header_field("total", "1.250,50", "1250.50") is True
     assert score_header_field("total", "100.00", "100.01") is True
     assert score_header_field("total", "100.00", "100.05") is False

@@ -34,6 +34,13 @@ logger = logging.getLogger(__name__)
 EXTRACT_MAX_TRIES = 2
 
 
+def _load_max_jobs() -> int:
+    try:
+        return get_settings().arq_max_jobs
+    except Exception:
+        return 2
+
+
 def _load_redis_settings() -> RedisSettings | None:
     try:
         redis_url = get_settings().redis_url
@@ -277,5 +284,5 @@ class WorkerSettings:
     redis_settings = _load_redis_settings()
     job_serializer = json_serializer
     job_deserializer = json_deserializer
-    max_jobs = 5
+    max_jobs = _load_max_jobs()
     poll_delay = 1.5

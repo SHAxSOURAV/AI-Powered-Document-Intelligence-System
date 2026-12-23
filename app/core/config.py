@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     upload_rate_limit_per_minute: int = 30
     max_pdf_pages: int = 2000
     pdf_batch_size: int = 20
+    arq_max_jobs: int = Field(default=2, ge=1, le=20)
     ocr_confidence_threshold: float = 0.72
     max_zip_uncompressed_mb: int = 200
     max_zip_ratio: int = 100
