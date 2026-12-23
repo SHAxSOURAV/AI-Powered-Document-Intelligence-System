@@ -41,6 +41,16 @@ jobs:
       - name: Run unit and API tests
         run: uv run pytest tests/ -q --ignore=tests/features/auth/test_auth_mongo_integration.py
 
+      - name: Package backend archive
+        run: tar -czf backend-bundle.tar.gz app pyproject.toml uv.lock .env.example README.md
+
+      - name: Upload backend archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-bundle
+          path: backend-bundle.tar.gz
+          retention-days: 3
+
   deploy:
     needs: ci
     runs-on: ubuntu-latest
@@ -60,6 +70,12 @@ jobs:
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Download backend archive
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: backend-bundle
+
       - name: Configure SSH key
         if: steps.check_secrets.outputs.configured == 'true'
         run: |
@@ -72,11 +88,14 @@ jobs:
       - name: Deploy backend and restart API + worker
         if: steps.check_secrets.outputs.configured == 'true'
         run: |
+          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes backend-bundle.tar.gz "${EC2_USER}@${EC2_HOST}:/tmp/docintel-backend.tar.gz"
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "${EC2_USER}@${EC2_HOST}" 'bash -s' << 'EOF'
             set -euo pipefail
+            mkdir -p /opt/docintel/backend
+            rm -rf /opt/docintel/backend/app
+            tar -xzf /tmp/docintel-backend.tar.gz -C /opt/docintel/backend
+            rm -f /tmp/docintel-backend.tar.gz
             cd /opt/docintel/backend
-            git fetch origin backend
-            git reset --hard origin/backend
             /usr/local/bin/uv sync --frozen --no-dev --python 3.12
             /usr/local/bin/uv cache clean
             sudo systemctl restart docintel-backend docintel-worker
