@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { StatusBadge } from "@/features/auth/status-badge";
 import { ExtractionPanel } from "@/features/extraction/extraction-panel";
 import { ValidationPanel } from "@/features/validation/validation-panel";
+import { GlassCard } from "@/vendor/liquid-glass";
 import { formatBytes } from "./kpi-strip";
 import { formatSourceLabel, makeKeyedTables } from "./page-inspector-helpers";
 import { SheetRowsTable } from "./sheet-rows-table";
@@ -58,7 +59,7 @@ export function PageInspector({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/30 p-3 backdrop-blur-xs sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/30 p-0 backdrop-blur-xs sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="page-inspector-title"
@@ -69,8 +70,13 @@ export function PageInspector({
         if (e.key === "Escape") onClose();
       }}
     >
-      <section className="data-surface flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl shadow-xl">
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-solid px-5 py-3.5">
+      <section className="data-surface flex h-dvh w-full max-w-4xl flex-col overflow-hidden rounded-none shadow-xl sm:h-auto sm:max-h-[90vh] sm:rounded-2xl">
+        <GlassCard
+          blur={5}
+          tint={0.86}
+          optics={{ borderColor: "#0f172a", borderAlpha: 0.08, borderWidth: 1, bendDepth: 0.35 }}
+          className="relative flex shrink-0 items-center justify-between gap-3 rounded-none border-x-0 border-t-0 border-b border-border-solid px-5 py-3.5"
+        >
           <div className="min-w-0">
             <h2 id="page-inspector-title" className="truncate text-sm font-semibold text-ink">
               {doc.original_filename}
@@ -88,7 +94,7 @@ export function PageInspector({
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
-        </div>
+        </GlassCard>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="space-y-4 p-5 text-xs">

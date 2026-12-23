@@ -46,7 +46,7 @@ export function SearchHitRow({ hit, doc, onView }: SearchHitRowProps) {
   const showInvoicePill = Boolean(hit.invoice_number) && hit.invoice_number !== title;
 
   return (
-    <li className="flex items-start justify-between gap-4 px-4 py-3 transition-colors hover:bg-canvas/40">
+    <li className="flex flex-col gap-2 px-4 py-3 transition-colors hover:bg-canvas/40 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
       <div className="flex min-w-0 flex-1 items-start gap-2.5">
         <span className="mt-0.5">
           <ResultIcon kind={doc?.file_kind} />

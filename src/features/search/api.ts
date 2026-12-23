@@ -14,8 +14,16 @@ export async function searchDocuments(
   if (input.status) params.set("status", input.status);
   if (input.currency?.trim()) params.set("currency", input.currency.trim().toUpperCase());
   if (input.supplier?.trim()) params.set("supplier", input.supplier.trim());
+  if (input.documentType) params.set("document_type", input.documentType);
+  if (input.dateFrom) params.set("date_from", input.dateFrom);
+  if (input.dateTo) params.set("date_to", input.dateTo);
   if (input.minTotal?.trim()) params.set("min_total", input.minTotal.trim());
   if (input.maxTotal?.trim()) params.set("max_total", input.maxTotal.trim());
+  if (input.sortBy) params.set("sort_by", input.sortBy);
+  if (input.cursor) params.set("cursor", input.cursor);
+  if (input.dedupeByDocument !== undefined) {
+    params.set("dedupe_by_document", String(input.dedupeByDocument));
+  }
   params.set("limit", String(input.limit ?? 20));
 
   const headers: Record<string, string> = { Authorization: `Bearer ${accessToken}` };

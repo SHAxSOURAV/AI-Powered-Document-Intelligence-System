@@ -239,7 +239,7 @@ export function ExtractionPanel({
                 </p>
               ) : (
                 <>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2 sm:grid-cols-3 md:grid-cols-4">
                     <FieldTile label="Invoice No" value={eff.invoice_number} />
                     <FieldTile label="Date" value={eff.invoice_date ?? eff.invoice_date_raw} />
                     <FieldTile label="Supplier" value={eff.supplier_name} />

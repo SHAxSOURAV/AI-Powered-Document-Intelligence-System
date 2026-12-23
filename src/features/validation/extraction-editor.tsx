@@ -91,7 +91,7 @@ export function ExtractionEditor({ documentId, item, getToken, onSaved }: Extrac
 
       {open && (
         <div className="space-y-2 rounded-lg border border-border-solid bg-canvas/50 p-3">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2 sm:grid-cols-4">
             {EDITABLE_FIELDS.map((f) => (
               <label key={f.key} className="space-y-0.5 text-[10px] text-ink-muted">
                 <span>{f.label}</span>
@@ -110,7 +110,7 @@ export function ExtractionEditor({ documentId, item, getToken, onSaved }: Extrac
               placeholder="Audit reason (required)"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              className="min-w-[200px] flex-1 rounded-md border border-border-solid bg-surface px-2.5 py-1 text-xs text-ink"
+              className="w-full min-w-0 rounded-md border border-border-solid bg-surface px-2.5 py-1 text-xs text-ink sm:flex-1"
             />
             <button
               type="button"

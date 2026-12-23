@@ -5,13 +5,14 @@ import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/features/auth/auth-provider";
 import { StatusBadge } from "@/features/auth/status-badge";
 import { AuthApiError } from "@/features/auth/types";
-import { listDocuments } from "@/features/documents/api";
-import type { DocumentItem } from "@/features/documents/types";
+import { GlassCard } from "@/vendor/liquid-glass";
+import { fetchCrossVerifyCandidates } from "./api";
 import { CrossVerifyPanel } from "./cross-verify-panel";
+import type { CrossVerifyCandidate } from "./types";
 
 export function VerifyWorkspace() {
   const { user, accessToken, isLoading, refreshSession } = useAuth();
-  const [items, setItems] = useState<DocumentItem[]>([]);
+  const [candidates, setCandidates] = useState<CrossVerifyCandidate[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loadingList, setLoadingList] = useState(false);
 
@@ -27,14 +28,14 @@ export function VerifyWorkspace() {
       let token = await getToken();
       if (!token) return;
       try {
-        const res = await listDocuments(token);
-        setItems(res.items);
+        const res = await fetchCrossVerifyCandidates(token);
+        setCandidates(res.items);
       } catch (err) {
         if (err instanceof AuthApiError && err.status === 401) {
           token = await refreshSession();
           if (!token) return;
-          const res = await listDocuments(token);
-          setItems(res.items);
+          const res = await fetchCrossVerifyCandidates(token);
+          setCandidates(res.items);
         } else {
           throw err;
         }
@@ -62,7 +63,12 @@ export function VerifyWorkspace() {
 
   if (!user) {
     return (
-      <section className="glass-chrome mx-auto w-full max-w-md rounded-2xl p-6 text-center">
+      <GlassCard
+        blur={6}
+        tint={0.82}
+        optics={{ borderColor: "#0f172a", borderAlpha: 0.08, borderWidth: 1, bendDepth: 0.45 }}
+        className="relative mx-auto w-full max-w-md rounded-2xl p-6 text-center"
+      >
         <h1 className="text-lg font-semibold text-ink">Sign in required</h1>
         <p className="mt-1.5 text-xs text-ink-muted">Authenticate to compare documents.</p>
         <Link
@@ -71,15 +77,17 @@ export function VerifyWorkspace() {
         >
           Sign in
         </Link>
-      </section>
+      </GlassCard>
     );
   }
+
+  const readyCount = candidates.filter((c) => c.ready).length;
 
   return (
     <div className="w-full space-y-5 self-start">
       <div>
         <h1 className="text-xl font-semibold tracking-tight text-ink">Verify</h1>
-        <p className="text-xs text-ink-muted">Compare invoices across PDFs and sheets.</p>
+        <p className="text-xs text-ink-muted">Compare invoices across PDFs, images, and sheets.</p>
       </div>
 
       {error && (
@@ -92,11 +100,15 @@ export function VerifyWorkspace() {
         </div>
       )}
 
-      {!loadingList && items.length < 2 ? (
+      {loadingList ? (
+        <div className="data-surface rounded-2xl px-6 py-8 text-center text-xs text-ink-muted">
+          Loading invoice files...
+        </div>
+      ) : readyCount < 2 ? (
         <div className="data-surface rounded-2xl px-6 py-10 text-center">
-          <p className="text-sm font-medium text-ink">Need at least two files</p>
+          <p className="text-sm font-medium text-ink">Need at least two invoice files</p>
           <p className="mt-1 text-xs text-ink-muted">
-            Upload a PDF and a matching sheet or invoice to compare.
+            Upload two invoices or a sheet to run cross-verification.
           </p>
           <Link
             href="/documents"
@@ -106,7 +118,7 @@ export function VerifyWorkspace() {
           </Link>
         </div>
       ) : (
-        <CrossVerifyPanel items={items} getToken={getToken} />
+        <CrossVerifyPanel candidates={candidates} getToken={getToken} />
       )}
     </div>
   );

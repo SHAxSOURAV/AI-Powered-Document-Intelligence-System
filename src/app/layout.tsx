@@ -25,10 +25,10 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable} antialiased`}>
-      <body className="docintel-canvas flex min-h-screen flex-col font-sans text-ink">
+      <body className="docintel-canvas flex min-h-dvh flex-col font-sans text-ink">
         <AuthProvider>
           <AuthNavbar />
-          <main className="mx-auto flex w-full max-w-5xl flex-1 items-center justify-center px-4 py-10 sm:px-6">
+          <main className="mx-auto flex w-full max-w-5xl flex-1 items-center justify-center px-3 py-6 sm:px-6 sm:py-10">
             {children}
           </main>
         </AuthProvider>

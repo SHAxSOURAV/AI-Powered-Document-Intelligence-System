@@ -1,6 +1,13 @@
 {
   "files": {
-    "includes": ["**", "!.next", "!node_modules", "!out", "!next-env.d.ts"]
+    "includes": [
+      "**",
+      "!.next",
+      "!node_modules",
+      "!out",
+      "!next-env.d.ts",
+      "!src/vendor/liquid-glass"
+    ]
   },
   "formatter": {
     "enabled": true,

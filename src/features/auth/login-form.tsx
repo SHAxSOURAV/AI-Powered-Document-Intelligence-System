@@ -4,6 +4,8 @@ import { Eye, EyeOff, Lock, LogIn, Mail } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type SyntheticEvent, useState } from "react";
+import { GlassCard } from "@/vendor/liquid-glass";
+import { normalizeEmail } from "./api";
 import { useAuth } from "./auth-provider";
 import { StatusBadge } from "./status-badge";
 import { AuthApiError } from "./types";
@@ -22,7 +24,7 @@ export function LoginForm() {
     setError(null);
     setSubmitting(true);
     try {
-      await login({ email: email.trim(), password });
+      await login({ email: normalizeEmail(email), password });
       router.push("/documents");
     } catch (err) {
       if (err instanceof AuthApiError) {
@@ -37,7 +39,12 @@ export function LoginForm() {
 
   return (
     <section className="mx-auto w-full max-w-md">
-      <div className="glass-chrome rounded-2xl p-6 shadow-sm sm:p-8">
+      <GlassCard
+        blur={6}
+        tint={0.82}
+        optics={{ borderColor: "#0f172a", borderAlpha: 0.08, borderWidth: 1, bendDepth: 0.45 }}
+        className="relative rounded-2xl p-6 sm:p-8"
+      >
         <div className="mb-6 space-y-2">
           <h1 className="text-xl font-semibold tracking-tight text-ink">Sign in</h1>
           <p className="text-sm text-ink-muted">Access your DocIntel account securely.</p>
@@ -64,9 +71,12 @@ export function LoginForm() {
                 id="login-email"
                 type="email"
                 autoComplete="email"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 required
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => setEmail(e.target.value.replace(/\s+/g, ""))}
                 placeholder="name@company.com"
                 className="w-full rounded-xl border border-border-solid bg-surface py-2.5 pr-3 pl-9 text-sm text-ink placeholder:text-ink-muted/70 focus:border-accent focus:outline-2 focus:outline-accent/25"
               />
@@ -123,7 +133,7 @@ export function LoginForm() {
             Create one
           </Link>
         </p>
-      </div>
+      </GlassCard>
     </section>
   );
 }

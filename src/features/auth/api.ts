@@ -42,17 +42,21 @@ async function requestJson<T>(
   return (await response.json()) as T;
 }
 
+export function normalizeEmail(email: string): string {
+  return email.replace(/\s+/g, "").toLowerCase();
+}
+
 export function registerRequest(payload: RegisterPayload): Promise<AuthUser> {
   return requestJson<AuthUser>("/auth/register", {
     method: "POST",
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ ...payload, email: normalizeEmail(payload.email) }),
   });
 }
 
 export function loginRequest(payload: LoginPayload): Promise<AccessTokenResponse> {
   return requestJson<AccessTokenResponse>("/auth/login", {
     method: "POST",
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ ...payload, email: normalizeEmail(payload.email) }),
   });
 }
 

@@ -2,6 +2,7 @@
 
 import { Eye, EyeOff, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { GlassCard } from "@/vendor/liquid-glass";
 import { StatusBadge } from "./status-badge";
 
 interface DeleteAccountModalProps {
@@ -67,7 +68,18 @@ export function DeleteAccountModal({ open, email, onClose, onConfirm }: DeleteAc
         if (e.key === "Escape" && !deleting) handleClose();
       }}
     >
-      <div className="data-surface w-full max-w-md rounded-2xl p-6 shadow-xl">
+      <GlassCard
+        blur={10}
+        tint={0.92}
+        optics={{
+          tintColor: "#ffffff",
+          borderColor: "#0f172a",
+          borderAlpha: 0.08,
+          borderWidth: 1,
+          bendDepth: 0.45,
+        }}
+        className="relative w-full max-w-md rounded-2xl p-6"
+      >
         <div className="mb-4 flex items-start justify-between gap-4">
           <div className="space-y-2">
             <StatusBadge variant="danger" label="Permanent action" />
@@ -149,7 +161,7 @@ export function DeleteAccountModal({ open, email, onClose, onConfirm }: DeleteAc
             <span>{deleting ? "Deleting..." : "Delete account"}</span>
           </button>
         </div>
-      </div>
+      </GlassCard>
     </div>
   );
 }

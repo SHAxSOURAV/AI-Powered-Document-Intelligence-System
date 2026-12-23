@@ -1,0 +1,114 @@
+name: Frontend CI and Deploy
+
+on:
+  push:
+    branches:
+      - frontend
+  workflow_dispatch:
+
+concurrency:
+  group: docintel-frontend-deploy
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL || 'https://docintel.13-205-33-205.sslip.io/api/v1' }}
+      INTERNAL_API_BASE_URL: http://127.0.0.1:8888/api/v1
+      NEXT_PUBLIC_APP_NAME: DocIntel
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Checkout frontend branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint with Biome
+        run: npm run lint
+
+      - name: Type-check with TypeScript
+        run: npm run type-check
+
+      - name: Build Next.js standalone bundle
+        run: npm run build
+
+      - name: Package standalone artifact
+        run: |
+          mkdir -p bundle/.next
+          cp -r .next/standalone/. bundle/
+          cp -r .next/static bundle/.next/static
+          if [ -d public ]; then cp -r public bundle/public; fi
+          tar -czf frontend-bundle.tar.gz -C bundle .
+
+      - name: Upload standalone artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-bundle
+          path: frontend-bundle.tar.gz
+          retention-days: 3
+
+  deploy:
+    needs: ci
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    env:
+      EC2_HOST: ${{ secrets.EC2_HOST }}
+      EC2_USER: ${{ secrets.EC2_USER }}
+      EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+    steps:
+      - name: Check deployment secrets
+        id: check_secrets
+        run: |
+          if [ -z "$EC2_HOST" ] || [ -z "$EC2_USER" ] || [ -z "$EC2_SSH_KEY" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "EC2_HOST, EC2_USER, or EC2_SSH_KEY secret is missing. Skipping EC2 deploy."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download standalone artifact
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-bundle
+
+      - name: Configure SSH key
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+
+      - name: Upload and activate frontend bundle
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: |
+          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes frontend-bundle.tar.gz "${EC2_USER}@${EC2_HOST}:/tmp/docintel-frontend.tar.gz"
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "${EC2_USER}@${EC2_HOST}" 'bash -s' << 'EOF'
+            set -euo pipefail
+            mkdir -p /opt/docintel/frontend_next /opt/docintel/frontend
+            rm -rf /opt/docintel/frontend_next/*
+            tar -xzf /tmp/docintel-frontend.tar.gz -C /opt/docintel/frontend_next
+            rm -f /tmp/docintel-frontend.tar.gz
+            rm -rf /opt/docintel/frontend_prev
+            if [ -d /opt/docintel/frontend ]; then mv /opt/docintel/frontend /opt/docintel/frontend_prev; fi
+            mv /opt/docintel/frontend_next /opt/docintel/frontend
+            sudo systemctl restart docintel-frontend
+            sleep 3
+            systemctl is-active docintel-frontend
+            curl -fsS --retry 10 --retry-delay 2 --retry-connrefused -o /dev/null http://127.0.0.1:3001/
+            rm -rf /opt/docintel/frontend_prev
+          EOF
+
+      - name: Clean up SSH key
+        if: always() && steps.check_secrets.outputs.configured == 'true'
+        run: rm -f ~/.ssh/deploy_key

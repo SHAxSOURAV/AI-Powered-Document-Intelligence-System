@@ -1,6 +1,8 @@
 import { AuthApiError } from "@/features/auth/types";
 import { parseApiError } from "@/shared/api-error";
 import type {
+  CrossVerifyCandidatesResponse,
+  CrossVerifyMode,
   CrossVerifyResult,
   RevisionListResponse,
   ValidationErrorItem,
@@ -74,9 +76,15 @@ export function fetchRevisions(token: string, documentId: string) {
   return req<RevisionListResponse>(`/documents/${documentId}/revisions`, token, { method: "GET" });
 }
 
+export function fetchCrossVerifyCandidates(token: string) {
+  return req<CrossVerifyCandidatesResponse>("/cross-verify/candidates", token, {
+    method: "GET",
+  });
+}
+
 export function runCrossVerify(
   token: string,
-  mode: "PDF_TO_PDF" | "PDF_TO_EXCEL",
+  mode: CrossVerifyMode,
   sourceDocumentId: string,
   targetDocumentId: string,
 ) {
@@ -86,7 +94,7 @@ export function runCrossVerify(
       mode,
       source_document_id: sourceDocumentId,
       target_document_id: targetDocumentId,
-      tolerance: "0.02",
+      tolerance: "0.01",
     }),
   });
 }

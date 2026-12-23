@@ -2,6 +2,7 @@
 
 import { LogOut, X } from "lucide-react";
 import { useEffect } from "react";
+import { GlassCard } from "@/vendor/liquid-glass";
 
 interface LogoutConfirmModalProps {
   open: boolean;
@@ -42,7 +43,18 @@ export function LogoutConfirmModal({
         if (e.key === "Escape" && !signingOut) onClose();
       }}
     >
-      <div className="data-surface w-full max-w-sm rounded-2xl p-5 shadow-xl">
+      <GlassCard
+        blur={10}
+        tint={0.92}
+        optics={{
+          tintColor: "#ffffff",
+          borderColor: "#0f172a",
+          borderAlpha: 0.08,
+          borderWidth: 1,
+          bendDepth: 0.45,
+        }}
+        className="relative w-full max-w-sm rounded-2xl p-5"
+      >
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1">
             <h2 id="logout-modal-title" className="text-base font-semibold text-ink">
@@ -82,7 +94,7 @@ export function LogoutConfirmModal({
             <span>{signingOut ? "Signing out..." : "Sign out"}</span>
           </button>
         </div>
-      </div>
+      </GlassCard>
     </div>
   );
 }

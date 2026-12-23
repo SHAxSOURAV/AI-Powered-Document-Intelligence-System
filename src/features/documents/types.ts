@@ -40,9 +40,22 @@ export interface DocumentItem {
   updated_at: string;
 }
 
+export interface DocumentSummary {
+  total: number;
+  done: number;
+  active: number;
+  issues: number;
+}
+
 export interface DocumentListResponse {
   items: DocumentItem[];
   total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  has_more: boolean;
+  has_prev: boolean;
+  summary: DocumentSummary;
 }
 
 export interface PageWarning {

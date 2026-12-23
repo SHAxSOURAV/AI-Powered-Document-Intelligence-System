@@ -40,9 +40,39 @@ export interface RevisionListResponse {
   items: RevisionItem[];
 }
 
+export type CrossVerifyMode = "PDF_TO_PDF" | "PDF_TO_EXCEL" | "DOC_TO_DOC" | "DOC_TO_SHEET";
+
+export interface CrossVerifyCandidate {
+  document_id: string;
+  original_filename: string;
+  file_kind: string;
+  status: string;
+  review_status: string | null;
+  extraction_count: number;
+  invoice_count: number;
+  document_group: "document" | "sheet";
+  ready: boolean;
+}
+
+export interface CrossVerifyCandidatesResponse {
+  items: CrossVerifyCandidate[];
+}
+
+export interface CrossVerifySideSummary {
+  invoice_number: string | null;
+  supplier_name: string | null;
+  invoice_date: string | null;
+  currency: string | null;
+  total: string | null;
+}
+
 export interface CrossVerifyPair {
   pair_key: string;
   outcome: string;
+  source_extraction_id?: string | null;
+  target_extraction_id?: string | null;
+  source_summary?: CrossVerifySideSummary | null;
+  target_summary?: CrossVerifySideSummary | null;
   match_score: string;
   field_diffs: Array<{
     field: string;
@@ -55,7 +85,7 @@ export interface CrossVerifyPair {
 
 export interface CrossVerifyResult {
   verification_id: string;
-  mode: "PDF_TO_PDF" | "PDF_TO_EXCEL";
+  mode: CrossVerifyMode;
   source_document_id: string;
   target_document_id: string;
   status: string;

@@ -1,200 +1,211 @@
 "use client";
 
-import { Search, X } from "lucide-react";
-import { type SubmitEvent, useMemo, useState } from "react";
+import { Search, SlidersHorizontal, X } from "lucide-react";
+import type { SubmitEvent } from "react";
 import { StatusBadge } from "@/features/auth/status-badge";
 import type { DocumentItem } from "@/features/documents/types";
-import { searchDocuments } from "./api";
+import { GlassButton } from "@/vendor/liquid-glass";
+import { AdvancedSearchFields } from "./advanced-search-fields";
 import { SearchHitRow } from "./search-hit-row";
-import type { SearchHit, SearchMode, SearchResponse } from "./types";
+import {
+  countActiveAdvancedFilters,
+  type SearchFiltersState,
+  type SearchHit,
+  type SearchResponse,
+} from "./types";
 
-interface SearchBarPanelProps {
-  documents: DocumentItem[];
-  getToken: () => Promise<string | null>;
-  onSelectDocumentId: (documentId: string) => void;
+interface SearchToolbarProps {
+  filters: SearchFiltersState;
+  advancedOpen: boolean;
+  loading: boolean;
+  hasActiveSearch: boolean;
+  onToggleAdvanced: () => void;
+  onChangeFilter: <K extends keyof SearchFiltersState>(
+    key: K,
+    value: SearchFiltersState[K],
+  ) => void;
+  onSubmit: () => void;
+  onResetFilters: () => void;
+  onClearAll: () => void;
 }
 
-const MODE_OPTIONS: { value: SearchMode; label: string }[] = [
-  { value: "hybrid", label: "Hybrid" },
-  { value: "keyword", label: "Keyword" },
-  { value: "semantic", label: "Semantic" },
-  { value: "filter", label: "Filters" },
-];
+export function SearchToolbar({
+  filters,
+  advancedOpen,
+  loading,
+  hasActiveSearch,
+  onToggleAdvanced,
+  onChangeFilter,
+  onSubmit,
+  onResetFilters,
+  onClearAll,
+}: SearchToolbarProps) {
+  const activeAdvCount = countActiveAdvancedFilters(filters);
+  const showClear = hasActiveSearch || Boolean(filters.q.trim()) || activeAdvCount > 0;
 
-export function SearchBarPanel({ documents, getToken, onSelectDocumentId }: SearchBarPanelProps) {
-  const [query, setQuery] = useState("");
-  const [mode, setMode] = useState<SearchMode>("hybrid");
-  const [currency, setCurrency] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
-  const [minTotal, setMinTotal] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<SearchResponse | null>(null);
-
-  const docById = useMemo(
-    () => new Map(documents.map((doc) => [doc.document_id, doc])),
-    [documents],
-  );
-
-  const handleSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
+  const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setLoading(true);
-    setError(null);
-    try {
-      const token = await getToken();
-      if (!token) {
-        setError("Session expired. Sign in again.");
-        return;
-      }
-      const data = await searchDocuments(token, {
-        q: mode === "filter" ? undefined : query,
-        mode,
-        currency,
-        status: statusFilter || undefined,
-        minTotal,
-      });
-      setResult(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Search failed.");
-    } finally {
-      setLoading(false);
-    }
+    onSubmit();
   };
-
-  const handleClear = () => {
-    setQuery("");
-    setCurrency("");
-    setStatusFilter("");
-    setMinTotal("");
-    setResult(null);
-    setError(null);
-  };
-
-  const hasFilters = Boolean(result || error || query || currency || statusFilter || minTotal);
 
   return (
-    <section aria-label="Search" className="space-y-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Search</h2>
-        {result && (
-          <span className="text-xs text-ink-muted tabular-nums">
-            {result.returned} match{result.returned === 1 ? "" : "es"} via {result.mode_used}
-            {result.cached ? " (cached)" : ""}
-          </span>
-        )}
-      </div>
+    <div className="border-b border-border-solid">
+      <form
+        onSubmit={handleSubmit}
+        className="flex flex-wrap items-center justify-end gap-2 p-3 sm:flex-nowrap sm:justify-start sm:p-4"
+      >
+        <div className="relative w-full min-w-0 sm:w-auto sm:flex-1">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-muted"
+            aria-hidden="true"
+          />
+          <input
+            type="text"
+            value={filters.q}
+            onChange={(e) => onChangeFilter("q", e.target.value)}
+            placeholder="Search invoice, supplier, or text"
+            aria-label="Search documents"
+            className="h-9 w-full rounded-xl border border-border-solid bg-canvas/45 pr-3 pl-9 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:bg-surface focus:outline-none"
+          />
+        </div>
 
-      <div className="data-surface overflow-hidden rounded-2xl">
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3 p-4">
-          <div className="flex items-center gap-2">
-            <div className="relative min-w-0 flex-1">
-              <Search
-                className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-ink-muted"
-                aria-hidden="true"
-              />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search invoice, supplier, or text"
-                className="w-full rounded-xl border border-border-solid bg-canvas/40 py-2 pr-3 pl-9 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:bg-surface focus:outline-none"
-              />
-            </div>
+        <button
+          type="button"
+          onClick={onToggleAdvanced}
+          aria-expanded={advancedOpen}
+          className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+            advancedOpen || activeAdvCount > 0
+              ? "border-accent/40 bg-accent/10 text-accent"
+              : "border-border-solid bg-surface text-ink-muted hover:border-border-strong hover:text-ink"
+          }`}
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Advanced</span>
+          {activeAdvCount > 0 && (
+            <span className="rounded-md bg-accent px-1.5 py-0.5 text-[10px] leading-none text-surface tabular-nums">
+              {activeAdvCount}
+            </span>
+          )}
+        </button>
+
+        {showClear && (
+          <button
+            type="button"
+            onClick={onClearAll}
+            title="Clear search"
+            aria-label="Clear search"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border-solid bg-surface text-ink-muted hover:border-border-strong hover:text-ink"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
+
+        <GlassButton
+          type="submit"
+          material="tinted"
+          size="sm"
+          disabled={loading}
+          className="h-9 rounded-xl bg-accent px-4 text-xs font-medium text-surface"
+        >
+          {loading ? "Searching..." : "Search"}
+        </GlassButton>
+      </form>
+
+      {advancedOpen && (
+        <AdvancedSearchFields
+          filters={filters}
+          loading={loading}
+          onChange={onChangeFilter}
+          onReset={onResetFilters}
+          onApply={onSubmit}
+        />
+      )}
+    </div>
+  );
+}
+
+interface SearchResultsListProps {
+  result: SearchResponse | null;
+  error: string | null;
+  loadingMore: boolean;
+  docById: Map<string, DocumentItem>;
+  onView: (documentId: string) => void;
+  onLoadMore: () => void;
+  onClearSearch: () => void;
+}
+
+export function SearchResultsList({
+  result,
+  error,
+  loadingMore,
+  docById,
+  onView,
+  onLoadMore,
+  onClearSearch,
+}: SearchResultsListProps) {
+  return (
+    <div>
+      {error && (
+        <div className="flex items-center gap-2 border-b border-border-solid px-4 py-3 text-xs text-danger-ink">
+          <StatusBadge variant="danger" label="Search" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {result && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-solid bg-canvas/40 px-4 py-2 text-[11px] text-ink-muted tabular-nums">
+            <span>
+              {result.returned} match{result.returned === 1 ? "" : "es"} via {result.mode_used}
+              {result.cached ? " (cached)" : ""}
+            </span>
             <button
-              type="submit"
-              disabled={loading}
-              className="inline-flex shrink-0 items-center justify-center rounded-xl bg-accent px-4 py-2 text-xs font-medium text-surface hover:bg-accent-hover disabled:opacity-60"
+              type="button"
+              onClick={onClearSearch}
+              className="font-medium text-accent hover:text-accent-hover"
             >
-              {loading ? "Searching..." : "Search"}
+              Back to all files
             </button>
-            {hasFilters && (
+          </div>
+
+          {result.items.length === 0 ? (
+            <div className="px-6 py-10 text-center">
+              <p className="text-sm font-medium text-ink">No matching documents</p>
+              <p className="mt-1 text-xs text-ink-muted">
+                Adjust your query or filters and search again.
+              </p>
+            </div>
+          ) : (
+            <ul className="divide-y divide-border-solid">
+              {result.items.map((hit: SearchHit) => (
+                <SearchHitRow
+                  key={
+                    hit.chunk_id ??
+                    hit.extraction_id ??
+                    `${hit.document_id}-${hit.page_number ?? 0}-${hit.chunk_type}`
+                  }
+                  hit={hit}
+                  doc={docById.get(hit.document_id)}
+                  onView={onView}
+                />
+              ))}
+            </ul>
+          )}
+
+          {result.next_cursor && (
+            <div className="border-t border-border-solid px-4 py-2.5 text-center">
               <button
                 type="button"
-                onClick={handleClear}
-                title="Clear"
-                aria-label="Clear search"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-border-solid bg-surface text-ink-muted hover:border-border-strong hover:text-ink"
+                disabled={loadingMore}
+                onClick={onLoadMore}
+                className="text-xs font-medium text-accent hover:text-accent-hover disabled:opacity-60"
               >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                {loadingMore ? "Loading..." : "Load more results"}
               </button>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={mode}
-              onChange={(e) => setMode(e.target.value as SearchMode)}
-              aria-label="Search mode"
-              className="rounded-lg border border-border-solid bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-accent focus:outline-none"
-            >
-              {MODE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-            <input
-              type="text"
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
-              placeholder="Currency (BDT)"
-              aria-label="Currency filter"
-              className="w-28 rounded-lg border border-border-solid bg-surface px-2.5 py-1.5 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
-            />
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              aria-label="Review status filter"
-              className="rounded-lg border border-border-solid bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-accent focus:outline-none"
-            >
-              <option value="">All statuses</option>
-              <option value="verified">Verified</option>
-              <option value="needs_review">Needs review</option>
-              <option value="resolved">Resolved</option>
-            </select>
-            <input
-              type="text"
-              value={minTotal}
-              onChange={(e) => setMinTotal(e.target.value)}
-              placeholder="Min total"
-              aria-label="Minimum total"
-              className="w-24 rounded-lg border border-border-solid bg-surface px-2.5 py-1.5 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
-            />
-          </div>
-        </form>
-
-        {error && (
-          <div className="flex items-center gap-2 border-t border-border-solid px-4 py-3 text-xs text-danger-ink">
-            <StatusBadge variant="danger" label="Search" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {result && (
-          <div className="border-t border-border-solid">
-            {result.items.length === 0 ? (
-              <p className="px-4 py-6 text-center text-xs text-ink-muted">
-                No matching documents found.
-              </p>
-            ) : (
-              <ul className="divide-y divide-border-solid">
-                {result.items.map((hit: SearchHit) => (
-                  <SearchHitRow
-                    key={
-                      hit.chunk_id ??
-                      hit.extraction_id ??
-                      `${hit.document_id}-${hit.page_number ?? 0}-${hit.chunk_type}`
-                    }
-                    hit={hit}
-                    doc={docById.get(hit.document_id)}
-                    onView={onSelectDocumentId}
-                  />
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
-      </div>
-    </section>
+            </div>
+          )}
+        </>
+      )}
+    </div>
   );
 }

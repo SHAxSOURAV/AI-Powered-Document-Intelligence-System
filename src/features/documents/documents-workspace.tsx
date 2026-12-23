@@ -1,20 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useAuth } from "@/features/auth/auth-provider";
 import { StatusBadge } from "@/features/auth/status-badge";
 import { AuthApiError } from "@/features/auth/types";
-import { SearchBarPanel } from "@/features/search/search-bar-panel";
+import { useDocumentSearch } from "@/features/search/use-document-search";
+import { GlassCard } from "@/vendor/liquid-glass";
 import {
   fetchDocumentPages,
   fetchDocumentStatus,
   fetchDownloadUrl,
-  listDocuments,
   reprocessDocument,
   uploadDocuments,
 } from "./api";
-import { DocumentsTable } from "./documents-table";
+import { DocumentsHistorySection } from "./documents-history-section";
 import { KpiStrip } from "./kpi-strip";
 import { PageInspector } from "./page-inspector";
 import type {
@@ -25,10 +25,10 @@ import type {
 } from "./types";
 import { UploadZone } from "./upload-zone";
 import { applyProgressPatch, useDocumentEvents } from "./use-document-events";
+import { useDocumentsList } from "./use-documents-list";
 
 export function DocumentsWorkspace() {
   const { user, accessToken, isLoading, refreshSession } = useAuth();
-  const [items, setItems] = useState<DocumentItem[]>([]);
   const [uploading, setUploading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +43,8 @@ export function DocumentsWorkspace() {
     if (accessToken) return accessToken;
     return refreshSession();
   }, [accessToken, refreshSession]);
+
+  const docSearch = useDocumentSearch(getToken);
 
   const withAuthRetry = useCallback(
     async <T,>(operation: (token: string) => Promise<T>): Promise<T | null> => {
@@ -62,23 +64,23 @@ export function DocumentsWorkspace() {
     [getToken, refreshSession],
   );
 
-  const loadList = useCallback(async () => {
-    setError(null);
-    try {
-      const res = await withAuthRetry((token) => listDocuments(token));
-      if (res) {
-        setItems(res.items);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load documents.");
-    }
-  }, [withAuthRetry]);
-
-  useEffect(() => {
-    if (!isLoading && user) {
-      void loadList();
-    }
-  }, [isLoading, user, loadList]);
+  const {
+    items,
+    setItems,
+    summary,
+    page,
+    pageSize,
+    total,
+    totalPages,
+    hasMore,
+    hasPrev,
+    loadingPage,
+    loadList,
+  } = useDocumentsList({
+    enabled: !isLoading && Boolean(user),
+    withAuthRetry,
+    onError: setError,
+  });
 
   const hasActive = items.some((d) => d.status === "queued" || d.status === "processing");
 
@@ -96,18 +98,21 @@ export function DocumentsWorkspace() {
         setExtractionSignal((n) => n + 1);
       }
     },
-    [selectedDoc?.document_id],
+    [selectedDoc?.document_id, setItems],
   );
 
-  const handleSnapshotEvent = useCallback((patches: DocumentProgressEvent[]) => {
-    const byId = new Map(patches.map((p) => [p.document_id, p]));
-    setItems((prev) =>
-      prev.map((item) => {
-        const patch = byId.get(item.document_id);
-        return patch ? applyProgressPatch(item, patch) : item;
-      }),
-    );
-  }, []);
+  const handleSnapshotEvent = useCallback(
+    (patches: DocumentProgressEvent[]) => {
+      const byId = new Map(patches.map((p) => [p.document_id, p]));
+      setItems((prev) =>
+        prev.map((item) => {
+          const patch = byId.get(item.document_id);
+          return patch ? applyProgressPatch(item, patch) : item;
+        }),
+      );
+    },
+    [setItems],
+  );
 
   useDocumentEvents({
     enabled: Boolean(user) && !isLoading && (hasActive || selectedDoc !== null),
@@ -129,7 +134,7 @@ export function DocumentsWorkspace() {
         setLastResult(result);
         const newIds = result.documents.map((d) => d.document_id);
         setRecentUploadIds((prev) => Array.from(new Set([...prev, ...newIds])));
-        await loadList();
+        await loadList(1, pageSize);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed.");
@@ -138,17 +143,15 @@ export function DocumentsWorkspace() {
     }
   };
 
-  const handleInspect = async (doc: DocumentItem, page = 1) => {
+  const handleInspect = async (doc: DocumentItem, targetPage = 1) => {
     setSelectedDoc(doc);
     setLoadingPages(true);
-    if (page === 1) setPagesData(null);
+    if (targetPage === 1) setPagesData(null);
     try {
       const data = await withAuthRetry((token) =>
-        fetchDocumentPages(token, doc.document_id, page, 20),
+        fetchDocumentPages(token, doc.document_id, targetPage, 20),
       );
-      if (data) {
-        setPagesData(data);
-      }
+      if (data) setPagesData(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load pages.");
     } finally {
@@ -160,9 +163,7 @@ export function DocumentsWorkspace() {
     setBusyId(doc.document_id);
     try {
       const res = await withAuthRetry((token) => fetchDownloadUrl(token, doc.document_id));
-      if (res) {
-        window.open(res.url, "_blank", "noopener,noreferrer");
-      }
+      if (res) window.open(res.url, "_blank", "noopener,noreferrer");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not open file.");
     } finally {
@@ -176,9 +177,7 @@ export function DocumentsWorkspace() {
       const res = await withAuthRetry((token) =>
         reprocessDocument(token, doc.document_id, pageNumbers),
       );
-      if (res) {
-        await loadList();
-      }
+      if (res) await loadList();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Retry failed.");
     } finally {
@@ -196,7 +195,12 @@ export function DocumentsWorkspace() {
 
   if (!user) {
     return (
-      <section className="glass-chrome mx-auto w-full max-w-md rounded-2xl p-6 text-center">
+      <GlassCard
+        blur={6}
+        tint={0.82}
+        optics={{ borderColor: "#0f172a", borderAlpha: 0.08, borderWidth: 1, bendDepth: 0.45 }}
+        className="relative mx-auto w-full max-w-md rounded-2xl p-6 text-center"
+      >
         <h1 className="text-lg font-semibold text-ink">Sign in required</h1>
         <p className="mt-1.5 text-xs text-ink-muted">Authenticate to upload and inspect files.</p>
         <Link
@@ -205,26 +209,26 @@ export function DocumentsWorkspace() {
         >
           Sign in
         </Link>
-      </section>
+      </GlassCard>
     );
   }
 
   const recentIdSet = new Set(recentUploadIds);
   const recentDocs = items.filter((d) => recentIdSet.has(d.document_id));
   const historyDocs = items.filter((d) => !recentIdSet.has(d.document_id));
-
-  const handleUploadAgain = () => {
-    setRecentUploadIds([]);
-    setLastResult(null);
+  const openDocById = (docId: string) => {
+    const match = items.find((d) => d.document_id === docId);
+    if (match) return void handleInspect(match);
+    void withAuthRetry((token) => fetchDocumentStatus(token, docId))
+      .then((fetched) => (fetched ? handleInspect(fetched) : undefined))
+      .catch((err) => setError(err instanceof Error ? err.message : "Could not open document."));
   };
 
   return (
     <div className="w-full space-y-5 self-start">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-ink">Documents</h1>
-          <p className="text-xs text-ink-muted">Upload, track, and inspect parsed output.</p>
-        </div>
+      <div>
+        <h1 className="text-xl font-semibold tracking-tight text-ink">Documents</h1>
+        <p className="text-xs text-ink-muted">Upload, track, and inspect parsed output.</p>
       </div>
 
       {error && (
@@ -237,35 +241,37 @@ export function DocumentsWorkspace() {
         </div>
       )}
 
-      <KpiStrip items={items} />
       <UploadZone
         uploading={uploading}
         uploadedDocs={recentDocs}
         lastResult={lastResult}
         busyId={busyId}
         onUpload={handleUpload}
-        onUploadAgain={handleUploadAgain}
+        onUploadAgain={() => {
+          setRecentUploadIds([]);
+          setLastResult(null);
+        }}
         onInspect={(doc) => void handleInspect(doc)}
         onDownload={(doc) => void handleDownload(doc)}
         onRetry={(doc) => void handleRetry(doc)}
       />
-      <SearchBarPanel
-        documents={items}
-        getToken={getToken}
-        onSelectDocumentId={(docId) => {
-          const match = items.find((d) => d.document_id === docId);
-          if (match) return void handleInspect(match);
-          void withAuthRetry((token) => fetchDocumentStatus(token, docId))
-            .then((fetched) => (fetched ? handleInspect(fetched) : undefined))
-            .catch((err) =>
-              setError(err instanceof Error ? err.message : "Could not open document."),
-            );
-        }}
-      />
-      <DocumentsTable
-        items={historyDocs}
+      <KpiStrip items={items} summary={summary} />
+      <DocumentsHistorySection
+        allItems={items}
+        historyItems={historyDocs}
+        total={total}
+        page={page}
+        pageSize={pageSize}
+        totalPages={totalPages}
+        hasPrev={hasPrev}
+        hasMore={hasMore}
+        loadingPage={loadingPage}
         selectedId={selectedDoc?.document_id ?? null}
         busyId={busyId}
+        docSearch={docSearch}
+        onOpenDocById={openDocById}
+        onPageChange={(nextPage) => void loadList(nextPage, pageSize)}
+        onPageSizeChange={(nextSize) => void loadList(1, nextSize)}
         onInspect={(doc) => void handleInspect(doc)}
         onDownload={(doc) => void handleDownload(doc)}
         onRetry={(doc) => void handleRetry(doc)}

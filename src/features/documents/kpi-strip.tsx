@@ -1,5 +1,8 @@
+"use client";
+
 import { StatusBadge } from "@/features/auth/status-badge";
-import type { DocumentItem } from "./types";
+import { GlassCard } from "@/vendor/liquid-glass";
+import type { DocumentItem, DocumentSummary } from "./types";
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -17,15 +20,18 @@ export function DocumentStatusBadge({ status }: { status: string }) {
 
 interface KpiStripProps {
   items: DocumentItem[];
+  summary?: DocumentSummary | null;
 }
 
-export function KpiStrip({ items }: KpiStripProps) {
-  const total = items.length;
-  const done = items.filter((d) => d.status === "completed").length;
-  const active = items.filter((d) => d.status === "queued" || d.status === "processing").length;
-  const issues = items.filter(
-    (d) => d.status === "failed" || d.status === "partial_failure",
-  ).length;
+export function KpiStrip({ items, summary }: KpiStripProps) {
+  const total = summary ? summary.total : items.length;
+  const done = summary ? summary.done : items.filter((d) => d.status === "completed").length;
+  const active = summary
+    ? summary.active
+    : items.filter((d) => d.status === "queued" || d.status === "processing").length;
+  const issues = summary
+    ? summary.issues
+    : items.filter((d) => d.status === "failed" || d.status === "partial_failure").length;
 
   const cards = [
     { label: "Total", value: total, tone: "text-ink" },
@@ -39,10 +45,16 @@ export function KpiStrip({ items }: KpiStripProps) {
       <h2 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Analytics</h2>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {cards.map((card) => (
-          <div key={card.label} className="glass-chrome rounded-2xl px-4 py-3.5">
+          <GlassCard
+            key={card.label}
+            blur={5}
+            tint={0.84}
+            optics={{ borderColor: "#0f172a", borderAlpha: 0.08, borderWidth: 1, bendDepth: 0.4 }}
+            className="relative rounded-2xl px-4 py-3.5"
+          >
             <p className="text-xs font-medium text-ink-muted">{card.label}</p>
             <p className={`mt-1 text-2xl font-semibold tabular-nums ${card.tone}`}>{card.value}</p>
-          </div>
+          </GlassCard>
         ))}
       </div>
     </section>

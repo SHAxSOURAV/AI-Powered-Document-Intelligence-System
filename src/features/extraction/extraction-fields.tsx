@@ -27,7 +27,7 @@ export function ExtractionLineItemsTable({ item }: { item: ExtractionItem }) {
   if (lineItems.length === 0) return null;
   return (
     <div className="overflow-x-auto rounded-lg border border-border-solid">
-      <table className="w-full border-collapse text-left text-[11px]">
+      <table className="w-full min-w-[440px] border-collapse text-left text-[11px]">
         <thead>
           <tr className="border-b border-border-solid bg-canvas/70 font-semibold text-ink">
             <th className="px-2.5 py-1.5">Description</th>

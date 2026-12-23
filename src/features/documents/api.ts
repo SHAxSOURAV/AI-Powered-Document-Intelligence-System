@@ -34,8 +34,14 @@ async function apiRequest<T>(path: string, token: string, options: RequestInit =
   return (await response.json()) as T;
 }
 
-export function listDocuments(token: string): Promise<DocumentListResponse> {
-  return apiRequest<DocumentListResponse>("/documents", token, { method: "GET" });
+export function listDocuments(
+  token: string,
+  page = 1,
+  pageSize = 5,
+): Promise<DocumentListResponse> {
+  return apiRequest<DocumentListResponse>(`/documents?page=${page}&page_size=${pageSize}`, token, {
+    method: "GET",
+  });
 }
 
 export function uploadDocuments(token: string, files: File[]): Promise<UploadBatchResponse> {

@@ -4,6 +4,7 @@ import { FileText, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { GlassButton, GlassCard } from "@/vendor/liquid-glass";
 import { useAuth } from "./auth-provider";
 import { DeleteAccountModal } from "./delete-account-modal";
 import { StatusBadge } from "./status-badge";
@@ -44,7 +45,12 @@ export function AccountPanel() {
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6">
-      <section className="glass-chrome rounded-2xl p-6">
+      <GlassCard
+        blur={6}
+        tint={0.82}
+        optics={{ borderColor: "#0f172a", borderAlpha: 0.08, borderWidth: 1, bendDepth: 0.45 }}
+        className="relative rounded-2xl p-6"
+      >
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2.5">
@@ -59,25 +65,29 @@ export function AccountPanel() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/documents"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-medium text-surface transition-colors hover:bg-accent-hover"
+            <GlassButton
+              asChild
+              material="tinted"
+              size="sm"
+              className="rounded-xl bg-accent px-3.5 text-xs font-medium text-surface"
             >
-              <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Documents</span>
-            </Link>
-            <button
-              type="button"
+              <Link href="/documents">
+                <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Documents</span>
+              </Link>
+            </GlassButton>
+            <GlassButton
+              size="sm"
               onClick={handleRefresh}
               disabled={refreshing}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-border-solid bg-surface px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:border-border-strong disabled:opacity-60"
+              className="rounded-xl px-3.5 text-xs font-medium"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
                 aria-hidden="true"
               />
               <span>{refreshing ? "Rotating..." : "Refresh session"}</span>
-            </button>
+            </GlassButton>
           </div>
         </div>
 
@@ -87,26 +97,28 @@ export function AccountPanel() {
             <span>{statusMessage}</span>
           </p>
         )}
-      </section>
+      </GlassCard>
 
       <section className="data-surface overflow-hidden rounded-2xl">
         <div className="border-b border-border-solid px-6 py-4">
           <h2 className="text-sm font-semibold text-ink">Profile details</h2>
         </div>
         <dl className="divide-y divide-border-solid text-sm">
-          <div className="grid grid-cols-1 gap-1 px-6 py-3.5 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-1 px-4 py-3.5 sm:grid-cols-3 sm:px-6">
             <dt className="text-xs font-medium text-ink-muted">Full name</dt>
             <dd className="text-ink sm:col-span-2">{user.full_name ?? "Not provided"}</dd>
           </div>
-          <div className="grid grid-cols-1 gap-1 px-6 py-3.5 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-1 px-4 py-3.5 sm:grid-cols-3 sm:px-6">
             <dt className="text-xs font-medium text-ink-muted">Email</dt>
-            <dd className="text-ink sm:col-span-2">{user.email}</dd>
+            <dd className="break-all text-ink sm:col-span-2">{user.email}</dd>
           </div>
-          <div className="grid grid-cols-1 gap-1 px-6 py-3.5 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-1 px-4 py-3.5 sm:grid-cols-3 sm:px-6">
             <dt className="text-xs font-medium text-ink-muted">Account ID</dt>
-            <dd className="font-mono text-xs text-ink tabular-nums sm:col-span-2">{user.id}</dd>
+            <dd className="break-all font-mono text-xs text-ink tabular-nums sm:col-span-2">
+              {user.id}
+            </dd>
           </div>
-          <div className="grid grid-cols-1 gap-1 px-6 py-3.5 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-1 px-4 py-3.5 sm:grid-cols-3 sm:px-6">
             <dt className="text-xs font-medium text-ink-muted">Created</dt>
             <dd className="text-ink tabular-nums sm:col-span-2">{createdDate}</dd>
           </div>
