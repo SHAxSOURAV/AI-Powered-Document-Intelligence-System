@@ -4,6 +4,7 @@ DocIntel is a document ingestion and verification app for invoices, receipts, sc
 
 Live app: https://docintel.13-205-33-205.sslip.io
 Health check: https://docintel.13-205-33-205.sslip.io/api/v1/health
+Walkthrough video: https://drive.google.com/file/d/1shgGBswAAl1Sdw4UQJ6Ju4UHgJiUN6O2/view?usp=sharing
 
 ## What it does
 
