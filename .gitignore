@@ -13,8 +13,10 @@
 *secret*.json
 
 # ------------------ Markdown & Agent Config (Per Policy) -------------
-# Permanently ignore all markdown docs and AI-agent rule files from git.
+# Permanently ignore all markdown docs and AI-agent rule files from git
+# (except root README.md kept on both backend and frontend branches).
 *.md
+!README.md
 *.mdc
 Docs/
 .agents/

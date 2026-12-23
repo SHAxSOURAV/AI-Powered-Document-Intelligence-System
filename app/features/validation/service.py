@@ -10,14 +10,12 @@ from bson import ObjectId
 from redis.asyncio import Redis
 
 from app.core.config import Settings
+from app.core.database import MongoDatabaseType
 from app.core.error_codes import ErrorCode
 from app.features.documents.repository import DocumentRepository
 from app.features.search.cache import bump_owner_cache_version
-from app.features.validation.cross_verifier import reconcile_extractions
-from app.features.validation.cross_verify_loader import (
-    derive_doc_review_state,
-    load_records_for_cross_verify,
-)
+from app.features.validation.cross_verify_loader import derive_doc_review_state
+from app.features.validation.cross_verify_service import execute_cross_verify
 from app.features.validation.editor_utils import apply_effective_changes
 from app.features.validation.engine import run_validation_engine
 from app.features.validation.repository import ValidationRepository
@@ -53,12 +51,14 @@ class ValidationService:
         *,
         arq_pool: ArqRedis | None = None,
         redis: Redis | None = None,
+        database: MongoDatabaseType | None = None,
     ) -> None:
         self._doc_repo = doc_repo
         self._val_repo = val_repo
         self._settings = settings
         self._arq_pool = arq_pool
         self._redis = redis
+        self._database = database
 
     async def _schedule_search_reindex(self, owner_id: str, document_id: str) -> None:
         await bump_owner_cache_version(self._redis, owner_id)
@@ -71,7 +71,7 @@ class ValidationService:
 
     def _tolerance(self, raw: str | None = None) -> Decimal:
         val = parse_decimal_money(raw or self._settings.math_rounding_tolerance)
-        return val if val is not None and val >= Decimal("0") else Decimal("0.02")
+        return val if val is not None and val >= Decimal("0") else Decimal("0.01")
 
     def _high_value_threshold(self) -> Decimal | None:
         val = parse_decimal_money(self._settings.high_value_review_threshold)
@@ -252,33 +252,12 @@ class ValidationService:
     async def cross_verify(
         self, owner_id: str, payload: CrossVerifyRequest
     ) -> CrossVerifyResultDTO:
-        src_doc = await self._doc_repo.find_document(payload.source_document_id, owner_id=owner_id)
-        tgt_doc = await self._doc_repo.find_document(payload.target_document_id, owner_id=owner_id)
-        if src_doc is None or tgt_doc is None:
-            raise ValidationServiceError(
-                404, ErrorCode.DOCUMENT_NOT_FOUND, "Source or target document not found."
-            )
-        src_records = await load_records_for_cross_verify(
-            owner_id=owner_id, doc=src_doc, doc_repo=self._doc_repo, val_repo=self._val_repo
+        return await execute_cross_verify(
+            owner_id=owner_id,
+            payload=payload,
+            tolerance=self._tolerance(payload.tolerance),
+            doc_repo=self._doc_repo,
+            val_repo=self._val_repo,
+            database=self._database,
+            error_cls=ValidationServiceError,
         )
-        tgt_records = await load_records_for_cross_verify(
-            owner_id=owner_id, doc=tgt_doc, doc_repo=self._doc_repo, val_repo=self._val_repo
-        )
-        tol = self._tolerance(payload.tolerance)
-        status_val, score, counts, pairs = reconcile_extractions(
-            src_records, tgt_records, tolerance=tol
-        )
-        saved = await self._val_repo.save_cross_verification(
-            {
-                "owner_id": owner_id,
-                "mode": payload.mode,
-                "source_document_id": payload.source_document_id,
-                "target_document_id": payload.target_document_id,
-                "status": status_val,
-                "tolerance": f"{tol:.2f}",
-                "match_score": f"{score:.4f}",
-                "summary": counts,
-                "pairs": [p.model_dump() for p in pairs],
-            }
-        )
-        return CrossVerifyResultDTO(**saved)

@@ -23,7 +23,7 @@ class UserRepository:
         await self._collection.create_index("email", unique=True, name=EMAIL_UNIQUE_INDEX)
 
     async def find_by_email(self, email: str) -> dict[str, Any] | None:
-        normalized = email.strip().lower()
+        normalized = "".join(email.split()).lower()
         return await self._collection.find_one({"email": normalized})
 
     async def find_by_id(self, user_id: str) -> dict[str, Any] | None:
@@ -39,7 +39,7 @@ class UserRepository:
     ) -> dict[str, Any]:
         now = datetime.now(tz=UTC)
         document: dict[str, Any] = {
-            "email": email.strip().lower(),
+            "email": "".join(email.split()).lower(),
             "full_name": full_name.strip() if full_name else None,
             "password_hash": password_hash,
             "is_active": True,

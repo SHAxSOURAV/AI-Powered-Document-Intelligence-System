@@ -5,6 +5,7 @@ from pathlib import Path
 
 from app.core.config import Settings
 from app.features.processing.pdf.batch_runner import process_pdf_page_range
+from app.features.processing.spreadsheets.csv_parser import parse_csv_file
 from app.features.processing.spreadsheets.excel_parser import parse_excel_workbook
 from app.features.validation.cross_verifier import reconcile_extractions
 from eval.metrics import f1_from_counts, percentile, score_header_field, score_line_items_f1
@@ -134,3 +135,22 @@ def test_cross_verify_eval_pair_outcomes() -> None:
     assert counts["matched"] == 1
     assert counts["mismatch"] == 1
     assert counts["missing_in_source"] == 1
+
+
+def test_csv_header_detection_skips_malformed_wider_row(tmp_path: Path) -> None:
+    csv_path = tmp_path / "sheet_05_bad_row_formula.csv"
+    csv_path.write_text(
+        "invoice_no,supplier,total\n"
+        "INV-F1,=SUM(1+1),50.00\n"
+        "INV-BAD,Too,Many,Columns,Here\n"
+        "INV-F2,Safe Vendor,80.00\n",
+        encoding="utf-8",
+    )
+    sheet, rows = parse_csv_file(csv_path, "doc-csv-5")
+    assert sheet.detected_header_row == 1
+    assert sheet.columns == ["invoice_no", "supplier", "total"]
+    assert sheet.row_count == 2
+    assert [r.data["invoice_no"] for r in rows] == ["INV-F1", "INV-F2"]
+    codes = {w["code"] for w in sheet.warnings}
+    assert "MALFORMED_CSV_ROW" in codes
+    assert "FORMULA_INJECTION_SANITIZED" in codes

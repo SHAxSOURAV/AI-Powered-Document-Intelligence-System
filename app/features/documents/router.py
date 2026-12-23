@@ -34,6 +34,7 @@ from app.features.documents.events_router import (
 from app.features.documents.repository import DocumentRepository
 from app.features.documents.schemas import (
     DocumentDeleteResponse,
+    DocumentListParams,
     DocumentListResponse,
     DocumentPagesResponse,
     DocumentStatusResponse,
@@ -89,11 +90,15 @@ def _to_http(exc: DocumentServiceError) -> HTTPException:
 
 @router.get("", response_model=DocumentListResponse)
 async def list_documents(
+    params: Annotated[DocumentListParams, Query()],
     current_user: Annotated[UserResponse, Depends(get_current_user)],
     service: Annotated[DocumentService, Depends(get_document_service)],
-    limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> DocumentListResponse:
-    return await service.list_for_owner(owner_id=current_user.id, limit=limit)
+    return await service.list_for_owner(
+        owner_id=current_user.id,
+        page=params.page,
+        page_size=params.page_size,
+    )
 
 
 @router.post("/upload", response_model=UploadBatchResponse, status_code=status.HTTP_202_ACCEPTED)

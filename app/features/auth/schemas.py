@@ -1,29 +1,37 @@
 from datetime import datetime
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, BeforeValidator, EmailStr, Field, StringConstraints
 
 EXAMPLE_EMAIL = "x1@yopmail.com"
 EXAMPLE_PASSWORD = "Secure123"
 EXAMPLE_FULL_NAME = "Sadim Hasan"
 
 
-class RegisterRequest(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True)
+def normalize_email_input(value: Any) -> Any:
+    if isinstance(value, str):
+        return "".join(value.split()).lower()
+    return value
 
-    email: EmailStr = Field(..., examples=[EXAMPLE_EMAIL])
+
+NormalizedEmail = Annotated[EmailStr, BeforeValidator(normalize_email_input)]
+StrippedName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=120),
+]
+
+
+class RegisterRequest(BaseModel):
+    email: NormalizedEmail = Field(..., examples=[EXAMPLE_EMAIL])
     password: str = Field(..., min_length=8, max_length=128, examples=[EXAMPLE_PASSWORD])
-    full_name: str | None = Field(
+    full_name: StrippedName | None = Field(
         default=None,
-        min_length=1,
-        max_length=120,
         examples=[EXAMPLE_FULL_NAME],
     )
 
 
 class LoginRequest(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True)
-
-    email: EmailStr = Field(..., examples=[EXAMPLE_EMAIL])
+    email: NormalizedEmail = Field(..., examples=[EXAMPLE_EMAIL])
     password: str = Field(..., min_length=1, max_length=128, examples=[EXAMPLE_PASSWORD])
 
 

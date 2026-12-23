@@ -292,8 +292,9 @@ class ValidationRepository:
         self, owner_id: str, limit: int = 50
     ) -> list[dict[str, Any]]:
         cursor = self._cross.find({"owner_id": owner_id}).sort("created_at", -1).limit(limit)
+        rows = await cursor.to_list()
         items: list[dict[str, Any]] = []
-        async for row in cursor:
+        for row in rows:
             row["verification_id"] = str(row.pop("_id"))
             items.append(serialize_bson(row))
         return items

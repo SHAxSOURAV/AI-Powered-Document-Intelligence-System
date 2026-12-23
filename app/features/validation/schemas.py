@@ -1,13 +1,13 @@
 """Pydantic v2 DTOs for Task 3 validation issues, edits, revisions, and cross-verification."""
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Severity = Literal["ERROR", "WARNING", "INFO"]
 ReviewStatus = Literal["verified", "needs_review", "resolved", "skipped_non_invoice"]
-CrossVerifyMode = Literal["PDF_TO_PDF", "PDF_TO_EXCEL"]
+CrossVerifyMode = Literal["PDF_TO_PDF", "PDF_TO_EXCEL", "DOC_TO_DOC", "DOC_TO_SHEET"]
 CrossVerifyStatus = Literal["MATCHED", "MISMATCH", "PARTIAL", "INCONCLUSIVE"]
 EXAMPLE_DOC_ID = "6767a1b2c3d4e5f60718293a"
 EXAMPLE_EXT_ID = "6767a1b2c3d4e5f60718293c"
@@ -126,7 +126,29 @@ class CrossVerifyRequest(BaseModel):
     mode: CrossVerifyMode = Field(..., examples=["PDF_TO_EXCEL"])
     source_document_id: str = Field(..., examples=[EXAMPLE_DOC_ID])
     target_document_id: str = Field(..., examples=["6767a1b2c3d4e5f60718294f"])
-    tolerance: str = Field(default="0.02", examples=["0.02"])
+    tolerance: str = Field(default="0.01", examples=["0.01"])
+
+    @model_validator(mode="after")
+    def check_distinct_documents(self) -> Self:
+        if self.source_document_id == self.target_document_id:
+            raise ValueError("Source and target documents must be different.")
+        return self
+
+
+class CrossVerifyCandidateDTO(BaseModel):
+    document_id: str = Field(..., examples=[EXAMPLE_DOC_ID])
+    original_filename: str = Field(..., examples=["invoice_1042.pdf"])
+    file_kind: str = Field(..., examples=["pdf"])
+    status: str = Field(..., examples=["completed"])
+    review_status: str | None = None
+    extraction_count: int = 0
+    invoice_count: int = 0
+    document_group: Literal["document", "sheet"] = "document"
+    ready: bool = False
+
+
+class CrossVerifyCandidatesResponse(BaseModel):
+    items: list[CrossVerifyCandidateDTO] = Field(default_factory=list)
 
 
 class FieldDiffDTO(BaseModel):
@@ -137,17 +159,28 @@ class FieldDiffDTO(BaseModel):
     status: Literal["MATCH", "ROUNDING_WARNING", "MISMATCH", "MISSING"]
 
 
+class CrossVerifySideSummary(BaseModel):
+    invoice_number: str | None = None
+    supplier_name: str | None = None
+    invoice_date: str | None = None
+    currency: str | None = None
+    total: str | None = None
+
+
 class CrossVerifyPairDTO(BaseModel):
     pair_key: str
     outcome: Literal[
         "MATCHED",
         "MISMATCH",
+        "INCONCLUSIVE",
         "MISSING_IN_TARGET",
         "MISSING_IN_SOURCE",
         "AMBIGUOUS_MATCH",
     ]
     source_extraction_id: str | None = None
     target_extraction_id: str | None = None
+    source_summary: CrossVerifySideSummary | None = None
+    target_summary: CrossVerifySideSummary | None = None
     match_score: str = "0.0000"
     field_diffs: list[FieldDiffDTO] = Field(default_factory=list)
 

@@ -1,10 +1,78 @@
 """Spreadsheet header detection, leading-zero safety, and formula-injection helpers."""
 
 import re
+from collections import Counter
 from decimal import Decimal, InvalidOperation
 
 _NUMERIC_RE = re.compile(r"^[+-]?\d+(?:[.,]\d+)?$")
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+_HEADER_TOKEN_HINTS = frozenset(
+    {
+        "invoice",
+        "inv",
+        "bill",
+        "no",
+        "num",
+        "number",
+        "id",
+        "date",
+        "issue",
+        "due",
+        "supplier",
+        "vendor",
+        "seller",
+        "merchant",
+        "customer",
+        "buyer",
+        "client",
+        "currency",
+        "curr",
+        "ccy",
+        "subtotal",
+        "net",
+        "tax",
+        "vat",
+        "gst",
+        "discount",
+        "disc",
+        "total",
+        "amount",
+        "gross",
+        "description",
+        "item",
+        "product",
+        "service",
+        "details",
+        "qty",
+        "quantity",
+        "units",
+        "count",
+        "price",
+        "rate",
+        "balance",
+        "status",
+        "reference",
+        "ref",
+        "account",
+        "category",
+        "name",
+        "code",
+        "type",
+        "email",
+        "phone",
+        "metric",
+        "value",
+    }
+)
+
+
+def _header_keyword_hits(cells: list[str]) -> int:
+    hits = 0
+    for cell in cells:
+        tokens = [t for t in re.split(r"[^a-z0-9]+", cell.strip().lower()) if t]
+        if tokens and any(t in _HEADER_TOKEN_HINTS for t in tokens):
+            hits += 1
+    return hits
 
 
 def is_formula_injection_risk(value: str | None) -> bool:
@@ -45,12 +113,19 @@ def normalize_decimal_str(raw: str | None) -> str | None:
 
 
 def detect_header_row(rows: list[list[str | None]], max_scan: int = 20) -> int:
-    """Return 0-indexed row with highest distinct non-empty string density before data."""
+    """Return 0-indexed header row matching modal width, header tokens, and text density."""
     if not rows:
         return 0
-    best_idx = 0
-    best_score = -1.0
     limit = min(len(rows), max_scan)
+    widths = [
+        sum(1 for cell in rows[idx] if cell is not None and cell.strip() != "")
+        for idx in range(limit)
+    ]
+    candidate_widths = [w for w in widths if w >= 2]
+    modal_width = Counter(candidate_widths).most_common(1)[0][0] if candidate_widths else 0
+
+    best_idx = 0
+    best_score = float("-inf")
     for idx in range(limit):
         row = rows[idx]
         non_empty = [cell for cell in row if cell is not None and cell.strip() != ""]
@@ -58,10 +133,20 @@ def detect_header_row(rows: list[list[str | None]], max_scan: int = 20) -> int:
             continue
         distinct = len({cell.strip().lower() for cell in non_empty})
         non_numeric = sum(1 for cell in non_empty if not _NUMERIC_RE.match(cell.strip()))
+        keyword_hits = _header_keyword_hits(non_empty)
+        formula_cells = sum(1 for cell in non_empty if cell.strip().startswith("="))
         has_next_data = idx + 1 < len(rows) and any(
             cell is not None and cell.strip() != "" for cell in rows[idx + 1]
         )
-        score = distinct + (non_numeric * 0.5) + (1.0 if has_next_data else 0.0)
+        width_adj = 2.0 if len(non_empty) == modal_width else -3.0
+        score = (
+            distinct
+            + (non_numeric * 0.5)
+            + (keyword_hits * 2.5)
+            + width_adj
+            - (formula_cells * 3.0)
+            + (1.0 if has_next_data else 0.0)
+        )
         if score > best_score:
             best_score = score
             best_idx = idx

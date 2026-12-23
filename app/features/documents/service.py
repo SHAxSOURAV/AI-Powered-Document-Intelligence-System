@@ -22,6 +22,7 @@ from app.features.documents.schemas import (
     DocumentListItemDTO,
     DocumentListResponse,
     DocumentStatusResponse,
+    DocumentSummaryDTO,
     DownloadUrlResponse,
     RejectedDocumentDTO,
     ReprocessRequest,
@@ -145,8 +146,13 @@ class DocumentService:
             )
         return response
 
-    async def list_for_owner(self, owner_id: str, limit: int = 50) -> DocumentListResponse:
-        docs = await self._repo.list_documents(owner_id=owner_id, limit=limit)
+    async def list_for_owner(
+        self, owner_id: str, *, page: int = 1, page_size: int = 10
+    ) -> DocumentListResponse:
+        docs, total = await self._repo.list_documents_paginated(
+            owner_id=owner_id, page=page, page_size=page_size
+        )
+        summary_data = await self._repo.summarize_documents(owner_id=owner_id)
         items = [
             DocumentListItemDTO(
                 document_id=str(doc["_id"]),
@@ -167,7 +173,17 @@ class DocumentService:
             )
             for doc in docs
         ]
-        return DocumentListResponse(items=items, total=len(items))
+        total_pages = max(1, (total + page_size - 1) // page_size) if total > 0 else 1
+        return DocumentListResponse(
+            items=items,
+            total=total,
+            page=page,
+            page_size=page_size,
+            total_pages=total_pages,
+            has_more=(page * page_size) < total,
+            has_prev=page > 1,
+            summary=DocumentSummaryDTO(**summary_data),
+        )
 
     async def get_status(self, document_id: str, owner_id: str) -> DocumentStatusResponse:
         doc = await self._repo.find_document(document_id, owner_id=owner_id)

@@ -1,18 +1,16 @@
-"""Outer-join deterministic cross-verifier for PDF-to-PDF and PDF-to-Excel."""
+"""Outer-join deterministic cross-verifier for invoice documents and spreadsheets."""
 
 from decimal import Decimal
 from typing import Any
 
-from app.features.validation.schemas import CrossVerifyPairDTO, FieldDiffDTO
+from app.features.validation.cross_verify_compare import compare_pair
+from app.features.validation.schemas import CrossVerifyPairDTO, CrossVerifySideSummary
 from app.shared.normalization import (
     normalize_invoice_number,
     normalize_supplier_name,
     round_money,
     to_decimal,
 )
-
-_STRING_FIELDS = ("invoice_number", "supplier_name", "invoice_date", "currency")
-_MONEY_FIELDS = ("subtotal", "tax", "discount", "total")
 
 
 def _norm_key(eff: dict[str, Any]) -> tuple[str | None, str | None]:
@@ -23,123 +21,67 @@ def _norm_key(eff: dict[str, Any]) -> tuple[str | None, str | None]:
     return sup, inv
 
 
-def _compare_pair(
-    src_eff: dict[str, Any],
-    tgt_eff: dict[str, Any],
-    tolerance: Decimal,
-) -> tuple[list[FieldDiffDTO], Decimal, bool]:
-    diffs: list[FieldDiffDTO] = []
-    matched = 0
-    comparable = 0
-    has_mismatch = False
+def _secondary_key(eff: dict[str, Any]) -> tuple[str, str, str] | None:
+    sup, _ = _norm_key(eff)
+    iso_date = str(eff.get("invoice_date") or "").strip()[:10]
+    total = to_decimal(eff.get("total"))
+    if not sup or not iso_date or total is None:
+        return None
+    return (sup, iso_date, f"{round_money(total):.2f}")
 
-    for field in _STRING_FIELDS:
-        s_raw = src_eff.get(field)
-        t_raw = tgt_eff.get(field)
-        if s_raw is None and t_raw is None:
-            continue
-        comparable += 1
-        if s_raw is None or t_raw is None:
-            diffs.append(
-                FieldDiffDTO(
-                    field=field,
-                    source_value=str(s_raw) if s_raw is not None else None,
-                    target_value=str(t_raw) if t_raw is not None else None,
-                    status="MISSING",
-                )
-            )
-            has_mismatch = True
-            continue
-        if field == "supplier_name":
-            s_cmp = normalize_supplier_name(str(s_raw))
-            t_cmp = normalize_supplier_name(str(t_raw))
-        elif field == "invoice_number":
-            s_cmp = normalize_invoice_number(str(s_raw))
-            t_cmp = normalize_invoice_number(str(t_raw))
-        else:
-            s_cmp = str(s_raw).strip().upper()
-            t_cmp = str(t_raw).strip().upper()
-        if s_cmp == t_cmp:
-            matched += 1
-            diffs.append(
-                FieldDiffDTO(
-                    field=field,
-                    source_value=str(s_raw),
-                    target_value=str(t_raw),
-                    status="MATCH",
-                )
-            )
-        else:
-            has_mismatch = True
-            diffs.append(
-                FieldDiffDTO(
-                    field=field,
-                    source_value=str(s_raw),
-                    target_value=str(t_raw),
-                    status="MISMATCH",
-                )
-            )
 
-    for field in _MONEY_FIELDS:
-        s_val = to_decimal(src_eff.get(field))
-        t_val = to_decimal(tgt_eff.get(field))
-        if s_val is None and t_val is None:
-            continue
-        comparable += 1
-        if s_val is None or t_val is None:
-            diffs.append(
-                FieldDiffDTO(
-                    field=field,
-                    source_value=f"{round_money(s_val):.2f}" if s_val is not None else None,
-                    target_value=f"{round_money(t_val):.2f}" if t_val is not None else None,
-                    status="MISSING",
-                )
-            )
-            has_mismatch = True
-            continue
-        delta = round_money(s_val) - round_money(t_val)
-        abs_d = abs(delta)
-        if abs_d == Decimal("0.00"):
-            matched += 1
-            status = "MATCH"
-        elif abs_d <= tolerance:
-            matched += 1
-            status = "ROUNDING_WARNING"
-        else:
-            has_mismatch = True
-            status = "MISMATCH"
-        diffs.append(
-            FieldDiffDTO(
-                field=field,
-                source_value=f"{round_money(s_val):.2f}",
-                target_value=f"{round_money(t_val):.2f}",
-                delta=f"{delta:.2f}",
-                status=status,  # type: ignore[arg-type]
-            )
-        )
+def _make_pair_key(eff: dict[str, Any]) -> str:
+    sup, inv = _norm_key(eff)
+    return f"{sup or '?'}|{inv or '?'}"
 
-    score = (Decimal(matched) / Decimal(comparable)) if comparable > 0 else Decimal("0")
-    return diffs, score.quantize(Decimal("0.0001")), has_mismatch
+
+def _side_summary(eff: dict[str, Any]) -> CrossVerifySideSummary:
+    total = to_decimal(eff.get("total"))
+    return CrossVerifySideSummary(
+        invoice_number=str(eff["invoice_number"]) if eff.get("invoice_number") else None,
+        supplier_name=str(eff["supplier_name"]) if eff.get("supplier_name") else None,
+        invoice_date=str(eff["invoice_date"]) if eff.get("invoice_date") else None,
+        currency=str(eff["currency"]) if eff.get("currency") else None,
+        total=f"{round_money(total):.2f}" if total is not None else None,
+    )
+
+
+def _filter_compatible_suppliers(
+    src_sup: str | None, candidates: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    if not src_sup:
+        return candidates
+    return [
+        cand
+        for cand in candidates
+        if (t_sup := _norm_key(cand.get("effective_data") or {})[0]) is None or t_sup == src_sup
+    ]
 
 
 def reconcile_extractions(
     source_records: list[dict[str, Any]],
     target_records: list[dict[str, Any]],
     *,
-    tolerance: Decimal = Decimal("0.02"),
+    tolerance: Decimal = Decimal("0.01"),
+    compare_missing_lines: bool = False,
 ) -> tuple[str, Decimal, dict[str, int], list[CrossVerifyPairDTO]]:
-    """Outer-join source and target extractions by (supplier, invoice_no) then unique inv_no."""
+    """Outer-join source and target extractions deterministically."""
     src_valid = [r for r in source_records if r.get("document_type") != "non_invoice"]
     tgt_valid = [r for r in target_records if r.get("document_type") != "non_invoice"]
 
     tgt_by_sup_inv: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    tgt_by_sec: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     tgt_by_inv: dict[str, list[dict[str, Any]]] = {}
     for rec in tgt_valid:
-        sup, inv = _norm_key(rec.get("effective_data") or {})
+        eff = rec.get("effective_data") or {}
+        sup, inv = _norm_key(eff)
         if sup and inv:
             tgt_by_sup_inv.setdefault((sup, inv), []).append(rec)
         if inv:
             tgt_by_inv.setdefault(inv, []).append(rec)
+        sec = _secondary_key(eff)
+        if sec is not None:
+            tgt_by_sec.setdefault(sec, []).append(rec)
 
     src_inv_counts: dict[str, int] = {}
     for rec in src_valid:
@@ -155,6 +97,7 @@ def reconcile_extractions(
         "missing_in_target": 0,
         "missing_in_source": 0,
         "ambiguous": 0,
+        "inconclusive": 0,
     }
     pair_scores: list[Decimal] = []
 
@@ -162,25 +105,18 @@ def reconcile_extractions(
         src_id = str(src.get("extraction_id") or src.get("_id") or "")
         src_eff = src.get("effective_data") or {}
         sup, inv = _norm_key(src_eff)
-        pair_key = f"{sup or '?'}|{inv or '?'}"
+        pair_key = _make_pair_key(src_eff)
+        sec = _secondary_key(src_eff)
 
         cand_list: list[dict[str, Any]] = []
         if sup and inv and (sup, inv) in tgt_by_sup_inv:
             cand_list = tgt_by_sup_inv[(sup, inv)]
-        elif inv and src_inv_counts.get(inv) == 1 and len(tgt_by_inv.get(inv, [])) == 1:
-            cand_list = tgt_by_inv[inv]
-        elif inv and len(tgt_by_inv.get(inv, [])) > 1:
-            counts["ambiguous"] += 1
-            pair_scores.append(Decimal("0.0000"))
-            pairs.append(
-                CrossVerifyPairDTO(
-                    pair_key=pair_key,
-                    outcome="AMBIGUOUS_MATCH",
-                    source_extraction_id=src_id,
-                    match_score="0.0000",
-                )
-            )
-            continue
+        elif sec is not None and sec in tgt_by_sec:
+            cand_list = tgt_by_sec[sec]
+        elif inv and inv in tgt_by_inv:
+            compat = _filter_compatible_suppliers(sup, tgt_by_inv[inv])
+            if (len(compat) == 1 and src_inv_counts.get(inv) == 1) or len(compat) > 1:
+                cand_list = compat
 
         if not cand_list:
             counts["missing_in_target"] += 1
@@ -190,6 +126,7 @@ def reconcile_extractions(
                     pair_key=pair_key,
                     outcome="MISSING_IN_TARGET",
                     source_extraction_id=src_id,
+                    source_summary=_side_summary(src_eff),
                     match_score="0.0000",
                 )
             )
@@ -203,6 +140,7 @@ def reconcile_extractions(
                     pair_key=pair_key,
                     outcome="AMBIGUOUS_MATCH",
                     source_extraction_id=src_id,
+                    source_summary=_side_summary(src_eff),
                     match_score="0.0000",
                 )
             )
@@ -211,13 +149,20 @@ def reconcile_extractions(
         tgt = cand_list[0]
         tgt_id = str(tgt.get("extraction_id") or tgt.get("_id") or "")
         matched_tgt_ids.add(tgt_id)
-        diffs, score, has_mismatch = _compare_pair(
-            src_eff, tgt.get("effective_data") or {}, tolerance
+        tgt_eff = tgt.get("effective_data") or {}
+        diffs, score, has_mismatch, is_inconclusive = compare_pair(
+            src_eff,
+            tgt_eff,
+            tolerance,
+            compare_missing_lines=compare_missing_lines,
         )
         pair_scores.append(score)
         if has_mismatch:
             counts["mismatch"] += 1
             outcome = "MISMATCH"
+        elif is_inconclusive:
+            counts["inconclusive"] += 1
+            outcome = "INCONCLUSIVE"
         else:
             counts["matched"] += 1
             outcome = "MATCHED"
@@ -227,6 +172,8 @@ def reconcile_extractions(
                 outcome=outcome,  # type: ignore[arg-type]
                 source_extraction_id=src_id,
                 target_extraction_id=tgt_id,
+                source_summary=_side_summary(src_eff),
+                target_summary=_side_summary(tgt_eff),
                 match_score=f"{score:.4f}",
                 field_diffs=diffs,
             )
@@ -236,19 +183,20 @@ def reconcile_extractions(
         tgt_id = str(tgt.get("extraction_id") or tgt.get("_id") or "")
         if tgt_id in matched_tgt_ids:
             continue
-        sup, inv = _norm_key(tgt.get("effective_data") or {})
+        tgt_eff = tgt.get("effective_data") or {}
         counts["missing_in_source"] += 1
         pair_scores.append(Decimal("0.0000"))
         pairs.append(
             CrossVerifyPairDTO(
-                pair_key=f"{sup or '?'}|{inv or '?'}",
+                pair_key=_make_pair_key(tgt_eff),
                 outcome="MISSING_IN_SOURCE",
                 target_extraction_id=tgt_id,
+                target_summary=_side_summary(tgt_eff),
                 match_score="0.0000",
             )
         )
 
-    if not pairs:
+    if not pairs or counts["inconclusive"] == len(pairs):
         return "INCONCLUSIVE", Decimal("0.0000"), counts, pairs
     overall_score = (sum(pair_scores, Decimal("0")) / Decimal(len(pair_scores))).quantize(
         Decimal("0.0001")
@@ -258,6 +206,7 @@ def reconcile_extractions(
         and counts["missing_in_target"] == 0
         and counts["missing_in_source"] == 0
         and counts["ambiguous"] == 0
+        and counts["inconclusive"] == 0
     ):
         status = "MATCHED"
     elif counts["matched"] > 0:

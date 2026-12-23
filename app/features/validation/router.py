@@ -14,8 +14,10 @@ from app.core.redis import get_optional_redis
 from app.features.auth.dependencies import get_current_user
 from app.features.auth.schemas import UserResponse
 from app.features.documents.repository import DocumentRepository
+from app.features.validation.cross_verify_repo import list_cross_verify_candidates
 from app.features.validation.repository import ValidationRepository
 from app.features.validation.schemas import (
+    CrossVerifyCandidatesResponse,
     CrossVerifyListResponse,
     CrossVerifyRequest,
     CrossVerifyResultDTO,
@@ -52,6 +54,7 @@ def get_validation_service(
         settings=settings,
         arq_pool=arq_pool,
         redis=redis,
+        database=database,
     )
 
 
@@ -191,6 +194,15 @@ async def list_revisions(
 ) -> RevisionListResponse:
     rows = await val_repo.list_revisions(current_user.id, document_id)
     return RevisionListResponse(document_id=document_id, items=[RevisionDTO(**r) for r in rows])
+
+
+@router.get("/cross-verify/candidates", response_model=CrossVerifyCandidatesResponse)
+async def get_cross_verify_candidates(
+    current_user: Annotated[UserResponse, Depends(get_current_user)],
+    database: Annotated[MongoDatabaseType, Depends(get_database)],
+) -> CrossVerifyCandidatesResponse:
+    items = await list_cross_verify_candidates(database, current_user.id)
+    return CrossVerifyCandidatesResponse(items=items)
 
 
 @router.post("/cross-verify", response_model=CrossVerifyResultDTO, status_code=status.HTTP_200_OK)

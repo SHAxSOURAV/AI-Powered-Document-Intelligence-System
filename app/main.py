@@ -19,6 +19,8 @@ from app.features.documents.repository import DocumentRepository
 from app.features.documents.router import router as documents_router
 from app.features.extraction.repository import ExtractionRepository
 from app.features.extraction.router import router as extraction_router
+from app.features.history.router import router as history_router
+from app.features.jobs.router import router as jobs_router
 from app.features.processing.progress import read_worker_heartbeat
 from app.features.search.embedder import FastEmbedProvider
 from app.features.search.repository import SearchRepository
@@ -92,6 +94,8 @@ def create_app() -> FastAPI:
     application.include_router(documents_router)
     application.include_router(extraction_router)
     application.include_router(validation_router)
+    application.include_router(history_router)
+    application.include_router(jobs_router)
 
     @application.get("/api/v1/health", tags=["health"])
     async def health() -> JSONResponse:

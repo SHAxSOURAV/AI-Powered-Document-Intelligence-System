@@ -54,7 +54,7 @@ class AuthService:
         self._redis = redis
 
     async def register(self, payload: RegisterRequest) -> UserResponse:
-        email = str(payload.email).strip().lower()
+        email = str(payload.email)
         existing = await self._repository.find_by_email(email)
         if existing is not None:
             raise AuthError(

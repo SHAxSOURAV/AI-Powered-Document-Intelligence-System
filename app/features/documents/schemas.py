@@ -98,9 +98,27 @@ class DocumentListItemDTO(BaseModel):
     updated_at: datetime
 
 
+class DocumentSummaryDTO(BaseModel):
+    total: int = 0
+    done: int = 0
+    active: int = 0
+    issues: int = 0
+
+
+class DocumentListParams(BaseModel):
+    page: int = Field(default=1, ge=1, examples=[1])
+    page_size: int = Field(default=10, ge=1, le=100, examples=[10])
+
+
 class DocumentListResponse(BaseModel):
     items: list[DocumentListItemDTO]
     total: int
+    page: int = 1
+    page_size: int = 10
+    total_pages: int = 1
+    has_more: bool = False
+    has_prev: bool = False
+    summary: DocumentSummaryDTO = Field(default_factory=DocumentSummaryDTO)
 
 
 class DocumentPagesResponse(BaseModel):

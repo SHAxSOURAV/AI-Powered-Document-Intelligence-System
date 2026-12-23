@@ -8,7 +8,7 @@ from pymongo import UpdateOne
 from pymongo.asynchronous.collection import AsyncCollection
 
 from app.core.database import MongoDatabaseType
-from app.features.documents import spreadsheet_repo
+from app.features.documents import list_repo, spreadsheet_repo
 from app.features.processing.contracts import PageCIR, SheetCIR, SpreadsheetRowCIR
 
 JOBS_COLLECTION = "processing_jobs"
@@ -128,8 +128,22 @@ class DocumentRepository:
         return await self._docs.find_one(query)
 
     async def list_documents(self, owner_id: str, limit: int = 50) -> list[dict[str, Any]]:
-        cursor = self._docs.find({"owner_id": owner_id}).sort("created_at", -1).limit(limit)
+        cursor = (
+            self._docs.find({"owner_id": owner_id})
+            .sort([("created_at", -1), ("_id", -1)])
+            .limit(limit)
+        )
         return [doc async for doc in cursor]
+
+    async def list_documents_paginated(
+        self, owner_id: str, *, page: int = 1, page_size: int = 10
+    ) -> tuple[list[dict[str, Any]], int]:
+        return await list_repo.list_documents_paginated(
+            self._docs, owner_id, page=page, page_size=page_size
+        )
+
+    async def summarize_documents(self, owner_id: str) -> dict[str, int]:
+        return await list_repo.summarize_documents_for_owner(self._docs, owner_id)
 
     async def update_document(self, document_id: str, updates: dict[str, Any]) -> None:
         if not ObjectId.is_valid(document_id):

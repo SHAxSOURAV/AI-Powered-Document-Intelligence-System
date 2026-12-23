@@ -74,7 +74,7 @@ class Settings(BaseSettings):
     extraction_max_tokens: int = 8192
     extraction_timeout_seconds: float = 60.0
     extraction_concurrency: int = 10
-    math_rounding_tolerance: str = "0.02"
+    math_rounding_tolerance: str = "0.01"
     future_date_grace_days: int = 1
     high_value_review_threshold: str = "0"
     duplicate_date_window_days: int = 14
