@@ -280,5 +280,5 @@ async def test_health_checks_worker_heartbeat() -> None:
 def test_worker_module_imports_without_env() -> None:
     import app.workers.worker as worker_mod
 
-    assert worker_mod.WorkerSettings.max_jobs == 5
+    assert worker_mod.WorkerSettings.max_jobs == 2
     assert worker_mod.WorkerSettings.health_check_interval == 60
