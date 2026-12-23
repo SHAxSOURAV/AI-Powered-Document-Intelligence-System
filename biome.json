@@ -6,7 +6,8 @@
       "!node_modules",
       "!out",
       "!next-env.d.ts",
-      "!src/vendor/liquid-glass"
+      "!src/vendor/liquid-glass",
+      "!README.md"
     ]
   },
   "formatter": {
